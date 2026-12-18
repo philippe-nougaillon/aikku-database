@@ -39,7 +39,9 @@ ApplicationWindow {
     readonly property color surfaceCard: mixColor(theme.background, theme.foreground, theme.light ? 0.075 : 0.065)
     readonly property color surfaceInput: theme.light ? Qt.lighter(theme.background, 1.04) : mixColor(theme.background, theme.foreground, 0.035)
     readonly property color surfaceHover: mixColor(theme.background, theme.foreground, theme.light ? 0.10 : 0.09)
-    readonly property color surfaceSelected: mixColor(theme.background, theme.accent, theme.light ? 0.14 : 0.16)
+    readonly property color surfaceSelected: theme.light
+        ? mixColor(theme.background, theme.accent, 0.12)
+        : mixColor(theme.background, theme.foreground, 0.08)
     readonly property color surfaceButton: mixColor(theme.background, theme.foreground, theme.light ? 0.085 : 0.085)
     readonly property color surfaceButtonHover: mixColor(theme.background, theme.foreground, theme.light ? 0.135 : 0.135)
     readonly property color surfaceButtonDown: mixColor(theme.background, theme.foreground, theme.light ? 0.18 : 0.18)

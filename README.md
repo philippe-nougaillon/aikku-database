@@ -35,6 +35,8 @@ Click **Sample table** (or **Load sample** when empty) to choose from 8 ready-ma
 
 ## Screenshots
 
+![Aikku Database — Light Theme (Catppuccin Latte)](screenshots/light-theme.png)
+
 | Sample Table Chooser (8 Presets) | Click-to-Zoom Image Preview |
 | :---: | :---: |
 | ![Sample Table Chooser](screenshots/sample-chooser.png) | ![Click-to-Zoom Image Preview](screenshots/image-preview.png) |
