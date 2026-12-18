@@ -5,6 +5,7 @@
 #include <QGuiApplication>
 #include <QIcon>
 #include <QImage>
+#include <QKeySequence>
 #include <QQmlApplicationEngine>
 #include <QQmlContext>
 #include <QQuickStyle>
@@ -35,14 +36,19 @@ int main(int argc, char *argv[]) {
          args.at(1) == QLatin1String("import") ||
          args.at(1) == QLatin1String("export") ||
          args.at(1) == QLatin1String("skill") ||
-         args.at(1) == QLatin1String("help"))) {
+         args.at(1) == QLatin1String("help") ||
+         args.at(1) == QLatin1String("--help") ||
+         args.at(1) == QLatin1String("-h") ||
+         args.at(1) == QLatin1String("--version") ||
+         args.at(1) == QLatin1String("-v"))) {
         return Cli::run(args);
     }
 
     // Matches the window to aikku-database.desktop, so the compositor (Wayland app_id)
-    // and the launcher pick up the installed icon.
+    // and the launcher pick up the installed icon. The compiled-in copy covers
+    // a run from build/, and needs qt6-svg's icon engine.
     app.setDesktopFileName(QStringLiteral("aikku-database"));
-    app.setWindowIcon(QIcon::fromTheme(QStringLiteral("aikku-database")));
+    app.setWindowIcon(QIcon::fromTheme(QStringLiteral("aikku-database"), QIcon(QStringLiteral(":/aikku-database.svg"))));
 
     QQuickStyle::setStyle(QStringLiteral("Material"));
 
@@ -75,9 +81,13 @@ int main(int argc, char *argv[]) {
     Translator translator;
     app.installTranslator(&translator);
 
-    // When taking a README screenshot offscreen, use a non-existent theme path
-    // if --demo is passed so the default #FFD60A accent is used reproducibly.
-    Theme theme(loadDemo && !screenshotPath.isEmpty() ? QStringLiteral("/nonexistent-omarchy-theme") : QString());
+    // When taking a legacy README screenshot offscreen with --demo --screenshot,
+    // use a non-existent theme path so the default #FFD60A accent is used reproducibly.
+    // For `omarchy agent look app`, read the active (or overridden) Omarchy theme.
+    const QString lookShot = qEnvironmentVariable("OMARCHY_LOOK_SCREENSHOT");
+    Theme theme(lookShot.isEmpty() && loadDemo && !screenshotPath.isEmpty()
+                    ? QStringLiteral("/nonexistent-omarchy-theme")
+                    : QString());
     PortalFilePicker picker;
     Backend backend(initialDbPath, &picker);
 
@@ -98,7 +108,34 @@ int main(int argc, char *argv[]) {
     if (engine.rootObjects().isEmpty())
         return 1;
 
-    if (!screenshotPath.isEmpty()) {
+    // `omarchy agent look app` runs the app offscreen with these set, to see
+    // the window without a display: size it to OMARCHY_LOOK_SIZE when given,
+    // press the keys in OMARCHY_LOOK_KEYS through the window's Shortcuts,
+    // save it once it has settled, and quit.
+    if (!lookShot.isEmpty()) {
+        const QStringList size = qEnvironmentVariable("OMARCHY_LOOK_SIZE").split('x');
+        if (auto *window = qobject_cast<QQuickWindow *>(engine.rootObjects().constFirst()); window && size.size() == 2)
+            window->resize(size[0].toInt(), size[1].toInt());
+        const QStringList keys = qEnvironmentVariable("OMARCHY_LOOK_KEYS").split(' ', Qt::SkipEmptyParts);
+        for (int i = 0; i < keys.size(); ++i) {
+            QTimer::singleShot(800 + i * 300, &app, [&engine, key = QKeySequence(keys[i])] {
+                for (QObject *shortcut : engine.rootObjects().constFirst()->findChildren<QObject *>()) {
+                    if (qstrcmp(shortcut->metaObject()->className(), "QQuickShortcut") == 0
+                        && shortcut->property("enabled").toBool()
+                        && QKeySequence(shortcut->property("sequence").toString()) == key) {
+                        QMetaObject::invokeMethod(shortcut, "activated");
+                        break;
+                    }
+                }
+            });
+        }
+        const int delay = qEnvironmentVariableIsSet("OMARCHY_LOOK_DELAY_MS") ? qEnvironmentVariableIntValue("OMARCHY_LOOK_DELAY_MS") : 1500;
+        QTimer::singleShot(800 + keys.size() * 300 + delay, &app, [&engine, lookShot] {
+            if (auto *window = qobject_cast<QQuickWindow *>(engine.rootObjects().constFirst()))
+                window->grabWindow().save(lookShot);
+            QCoreApplication::quit();
+        });
+    } else if (!screenshotPath.isEmpty()) {
         auto *window = qobject_cast<QQuickWindow *>(engine.rootObjects().first());
         if (!window)
             return 1;

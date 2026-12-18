@@ -63,7 +63,11 @@ bool isHeadlessCommand(int argc, char *argv[]) {
            first == QLatin1String("import") ||
            first == QLatin1String("export") ||
            first == QLatin1String("skill") ||
-           first == QLatin1String("help");
+           first == QLatin1String("help") ||
+           first == QLatin1String("--help") ||
+           first == QLatin1String("-h") ||
+           first == QLatin1String("--version") ||
+           first == QLatin1String("-v");
 }
 
 int run(const QStringList &args) {
@@ -80,7 +84,12 @@ int run(const QStringList &args) {
         }
     }
 
-    if (cmd == QLatin1String("help")) {
+    if (cmd == QLatin1String("--version") || cmd == QLatin1String("-v")) {
+        QTextStream(stdout) << "aikku-database 0.1.0\n";
+        return 0;
+    }
+
+    if (cmd == QLatin1String("help") || cmd == QLatin1String("--help") || cmd == QLatin1String("-h")) {
         QTextStream out(stdout);
         out << "Usage: aikku-database [command] [options]\n\n"
             << "Editor:\n"
@@ -100,6 +109,7 @@ int run(const QStringList &args) {
             QDir().mkpath(targetDir);
             const QString targetFile = targetDir + QStringLiteral("/SKILL.md");
             QSaveFile sf(targetFile);
+            sf.setDirectWriteFallback(false);
             if (!sf.open(QIODevice::WriteOnly | QIODevice::Text) ||
                 sf.write(kBundledSkill) < 0 || !sf.commit()) {
                 printError(QStringLiteral("Could not write skill to %1").arg(targetFile), json);

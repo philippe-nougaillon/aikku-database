@@ -2351,6 +2351,7 @@ bool Backend::exportCsvFile(const QString &filePath) {
     }
 
     QSaveFile saveFile(filePath);
+    saveFile.setDirectWriteFallback(false);
     if (!saveFile.open(QIODevice::WriteOnly | QIODevice::Text)) {
         setError(tr("Could not write CSV file: %1").arg(saveFile.errorString()));
         return false;
@@ -2645,6 +2646,7 @@ QString Backend::extractBlobToTempFile(const QString &rawValue) {
 
     const QString targetPath = targetDir + QLatin1Char('/') + filename;
     QSaveFile sf(targetPath);
+    sf.setDirectWriteFallback(false);
     if (!sf.open(QIODevice::WriteOnly) || sf.write(bytes) != bytes.size() || !sf.commit()) {
         setError(tr("Could not extract attached file: %1").arg(sf.errorString()));
         return {};
@@ -2683,6 +2685,7 @@ bool Backend::saveBlobToFile(const QString &rawValue, const QString &destPath) {
 
     const QByteArray bytes = q.value(0).toByteArray();
     QSaveFile sf(destPath);
+    sf.setDirectWriteFallback(false);
     if (!sf.open(QIODevice::WriteOnly) || sf.write(bytes) != bytes.size() || !sf.commit()) {
         setError(tr("Could not save file: %1").arg(sf.errorString()));
         return false;

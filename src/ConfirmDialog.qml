@@ -5,7 +5,7 @@ import QtQuick.Controls
 Rectangle {
     id: dialog
     anchors.fill: parent
-    color: "#cc000000"
+    color: theme.light ? "#66000000" : "#cc000000"
     LayoutMirroring.enabled: Qt.application.layoutDirection === Qt.RightToLeft
     LayoutMirroring.childrenInherit: true
     readonly property int forward: LayoutMirroring.enabled ? -1 : 1
@@ -18,7 +18,7 @@ Rectangle {
     signal dismissed()
 
     function focusButton(index) {
-        var count = buttonRepeater.count
+        const count = buttonRepeater.count
         if (count > 0)
             buttonRepeater.itemAt((index + count) % count).forceActiveFocus()
     }
@@ -43,14 +43,15 @@ Rectangle {
 
             Label {
                 text: dialog.title
-                color: "white"
+                color: theme.foreground
                 font.pixelSize: 16
                 font.weight: Font.DemiBold
             }
             Label {
                 width: Math.min(implicitWidth, dialog.width - 160)
                 text: dialog.message
-                color: "#d6d6da"
+                color: theme.foreground
+                opacity: 0.85
                 font.pixelSize: 13
                 wrapMode: Text.WordWrap
                 bottomPadding: 12

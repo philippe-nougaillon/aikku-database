@@ -16,7 +16,7 @@ A keyboard-first custom SQLite tables and collections manager for Omarchy, inspi
 - **Search, Quick Filters & Sorting**: Full-text search across records (matching attachment filenames instead of internal IDs), per-attribute quick filters (`filtre` flag) and date-range filters, column sorting, and sticky footer `Sum` / `Average` aggregations.
 - **CSV Import & Export**: Import CSV files into a new table (auto-detecting `Text`, `Number`, `Date`, and `Yes / No` columns) or export any table to CSV.
 - **Single SQLite Database**: Stores all tables, fields, values, and embedded image/file blobs in `~/.local/share/aikku-database/aikku-database.sqlite` (or any `.sqlite` file passed on the command line or opened via the XDG desktop portal).
-- **Omarchy Native**: Follows the Omarchy accent color, Hyprland window rounding, and system language live (English, French, Danish).
+- **Omarchy Native**: Follows the full Omarchy theme palette (light and dark), Hyprland window rounding via its event socket, and system language live (English, French, Danish).
 
 ## Sample Collections
 
@@ -84,7 +84,7 @@ aikku-database skill [install]
 ```bash
 bin/build
 bin/test
-bin/install
+cmake --install build --prefix ~/.local
 ```
 
 ## License

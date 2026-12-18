@@ -11,11 +11,57 @@ ApplicationWindow {
     minimumHeight: 520
     visible: true
     title: backend.currentTableName === "" ? "aikku-database" : "aikku-database — " + backend.currentTableName
-    color: "#0e0e10"
+    color: theme.background
 
-    Material.theme: Material.Dark
+    Material.theme: theme.light ? Material.Light : Material.Dark
     Material.accent: theme.accent
-    Material.roundedScale: theme.radius
+    Material.background: theme.background
+    Material.foreground: theme.foreground
+
+    readonly property bool rightToLeft: Qt.application.layoutDirection === Qt.RightToLeft
+
+    // Semantic surfaces, borders, and text derived from the active Omarchy theme
+    // so the entire interface adapts cleanly to both light and dark palettes.
+    function mixColor(a, b, t) {
+        const ca = Qt.color(a)
+        const cb = Qt.color(b)
+        return Qt.rgba(
+            ca.r + (cb.r - ca.r) * t,
+            ca.g + (cb.g - ca.g) * t,
+            ca.b + (cb.b - ca.b) * t,
+            1.0
+        )
+    }
+
+    readonly property color surfaceBase: theme.background
+    readonly property color surfaceAlt: mixColor(theme.background, theme.foreground, theme.light ? 0.03 : 0.025)
+    readonly property color surfaceSidebar: mixColor(theme.background, theme.foreground, theme.light ? 0.05 : 0.04)
+    readonly property color surfaceCard: mixColor(theme.background, theme.foreground, theme.light ? 0.075 : 0.065)
+    readonly property color surfaceInput: theme.light ? Qt.lighter(theme.background, 1.04) : mixColor(theme.background, theme.foreground, 0.035)
+    readonly property color surfaceHover: mixColor(theme.background, theme.foreground, theme.light ? 0.10 : 0.09)
+    readonly property color surfaceSelected: mixColor(theme.background, theme.accent, theme.light ? 0.14 : 0.16)
+    readonly property color surfaceButton: mixColor(theme.background, theme.foreground, theme.light ? 0.085 : 0.085)
+    readonly property color surfaceButtonHover: mixColor(theme.background, theme.foreground, theme.light ? 0.135 : 0.135)
+    readonly property color surfaceButtonDown: mixColor(theme.background, theme.foreground, theme.light ? 0.18 : 0.18)
+    readonly property color borderSubtle: mixColor(theme.background, theme.foreground, theme.light ? 0.11 : 0.10)
+    readonly property color borderDefault: mixColor(theme.background, theme.foreground, theme.light ? 0.17 : 0.16)
+    readonly property color borderStrong: mixColor(theme.background, theme.foreground, theme.light ? 0.26 : 0.24)
+    readonly property color textPrimary: theme.foreground
+    readonly property color textSecondary: mixColor(theme.foreground, theme.background, theme.light ? 0.22 : 0.18)
+    readonly property color textMuted: mixColor(theme.foreground, theme.background, theme.light ? 0.40 : 0.42)
+    readonly property color textSubtle: mixColor(theme.foreground, theme.background, theme.light ? 0.50 : 0.54)
+    readonly property color scrimColor: theme.light ? "#66000000" : "#cc000000"
+    readonly property color scrimLight: theme.light ? "#55000000" : "#9909090c"
+    readonly property color dangerBg: mixColor(theme.background, theme.colors.red, theme.light ? 0.14 : 0.24)
+    readonly property color dangerBgHover: mixColor(theme.background, theme.colors.red, theme.light ? 0.22 : 0.34)
+    readonly property color dangerBorder: mixColor(theme.background, theme.colors.red, theme.light ? 0.55 : 0.65)
+    readonly property color dangerText: theme.light ? Qt.darker(theme.colors.red, 1.25) : mixColor(theme.colors.red, theme.foreground, 0.38)
+    readonly property color successBg: mixColor(theme.background, theme.colors.green, theme.light ? 0.16 : 0.22)
+    readonly property color successBorder: mixColor(theme.background, theme.colors.green, theme.light ? 0.55 : 0.65)
+    readonly property color successText: theme.light ? Qt.darker(theme.colors.green, 1.45) : mixColor(theme.colors.green, theme.foreground, 0.35)
+    readonly property color starBg: mixColor(theme.background, "#f59e0b", theme.light ? 0.16 : 0.20)
+    readonly property color starColor: theme.light ? "#d97706" : "#fbbf24"
+    readonly property color dropHighlight: mixColor(theme.background, theme.accent, theme.light ? 0.12 : 0.18)
 
     // Modal state
     property bool helpVisible: false
@@ -59,7 +105,7 @@ ApplicationWindow {
 
     readonly property bool tableHasImageField: {
         var flist = backend.fields
-        for (var i = 0; i < flist.length; ++i) {
+        for (let i = 0; i < flist.length; ++i) {
             if (flist[i].datatype === "Image")
                 return true
         }
@@ -101,7 +147,7 @@ ApplicationWindow {
         if (target === "")
             return []
         var tlist = backend.tables
-        for (var i = 0; i < tlist.length; ++i) {
+        for (let i = 0; i < tlist.length; ++i) {
             if (String(tlist[i].name).toLowerCase() === target)
                 return tlist[i].fieldNames || []
         }
@@ -116,12 +162,12 @@ ApplicationWindow {
             return
         }
         if (f === "") {
-            var tlist = backend.tables
-            for (var i = 0; i < tlist.length; ++i) {
+            let tlist = backend.tables
+            for (let i = 0; i < tlist.length; ++i) {
                 if (String(tlist[i].name).toLowerCase() === t.toLowerCase()) {
-                    var fnames = tlist[i].fieldNames || []
-                    for (var j = 0; j < fnames.length; ++j) {
-                        var low = String(fnames[j]).toLowerCase()
+                    let fnames = tlist[i].fieldNames || []
+                    for (let j = 0; j < fnames.length; ++j) {
+                        let low = String(fnames[j]).toLowerCase()
                         if (low === "name" || low === "nom" || low === "title") {
                             f = fnames[j]
                             break
@@ -138,7 +184,7 @@ ApplicationWindow {
 
     function datatypeLabel(code) {
         var _ = translator.language
-        for (var i = 0; i < datatypesModel.length; ++i) {
+        for (let i = 0; i < datatypesModel.length; ++i) {
             if (datatypesModel[i].code === code)
                 return datatypesModel[i].label
         }
@@ -153,7 +199,7 @@ ApplicationWindow {
     function starsText(val) {
         var n = Math.max(0, Math.min(5, Math.round(Number(val) || 0)))
         var out = ""
-        for (var i = 1; i <= 5; ++i)
+        for (let i = 1; i <= 5; ++i)
             out += (i <= n) ? "★" : "☆"
         return out
     }
@@ -180,7 +226,7 @@ ApplicationWindow {
         if (datatype === "Euros" && isNumeric)
             return formatNumber(numericValue, 2) + " €"
         if ((datatype === "Number" || datatype === "Formula") && isNumeric) {
-            var dec = rawValue.indexOf(".") >= 0 ? 2 : 0
+            let dec = rawValue.indexOf(".") >= 0 ? 2 : 0
             return formatNumber(numericValue, dec)
         }
         if (datatype === "Stars")
@@ -224,7 +270,7 @@ ApplicationWindow {
             if (backend.updateTable(editingTableId, tableDialogName, tableDialogLifo))
                 tableDialogVisible = false
         } else {
-            var newId = backend.createTable(tableDialogName, tableDialogLifo)
+            let newId = backend.createTable(tableDialogName, tableDialogLifo)
             if (newId > 0) {
                 tableDialogVisible = false
                 openFieldsDialog()
@@ -293,14 +339,14 @@ ApplicationWindow {
         var initial = {}
         var flist = backend.fields
         if (recIdx > 0) {
-            var existing = backend.recordValues(recIdx)
-            for (var j = 0; j < flist.length; ++j) {
-                var k = String(flist[j].id)
+            let existing = backend.recordValues(recIdx)
+            for (let j = 0; j < flist.length; ++j) {
+                let k = String(flist[j].id)
                 initial[k] = existing[k] !== undefined ? String(existing[k]) : ""
             }
         } else {
-            for (var i = 0; i < flist.length; ++i) {
-                var f = flist[i]
+            for (let i = 0; i < flist.length; ++i) {
+                let f = flist[i]
                 if (f.datatype === "YesNo")
                     initial[String(f.id)] = "false"
                 else if (f.datatype === "Date")
@@ -318,9 +364,9 @@ ApplicationWindow {
         recordDialogVisible = true
         recordFormReset()
         Qt.callLater(function() {
-            for (var idx = 0; idx < recordFieldsRepeater.count; ++idx) {
-                var item = recordFieldsRepeater.itemAt(idx)
-                if (item && item.focusInput && item.focusInput())
+            for (let idx = 0; idx < recordFieldsRepeater.count; ++idx) {
+                let item = recordFieldsRepeater.itemAt(idx)
+                if (item && typeof item["focusInput"] === "function" && item["focusInput"]())
                     break
             }
         })
@@ -409,13 +455,11 @@ ApplicationWindow {
     // Keyboard shortcuts
     Shortcut {
         sequence: "?"
-        context: Qt.ApplicationShortcut
         enabled: !win.typingInSearch && !win.sampleDialogVisible && !win.tableDialogVisible && !win.fieldsDialogVisible && !win.recordDialogVisible && !win.imagePreviewVisible
         onActivated: win.helpVisible = !win.helpVisible
     }
     Shortcut {
         sequence: "Escape"
-        context: Qt.ApplicationShortcut
         onActivated: {
             if (win.imagePreviewVisible) win.closeImagePreview()
             else if (win.helpVisible) win.helpVisible = false
@@ -435,109 +479,91 @@ ApplicationWindow {
     }
     Shortcut {
         sequences: ["+", "="]
-        context: Qt.ApplicationShortcut
         enabled: win.imagePreviewVisible
         onActivated: win.adjustImagePreviewZoom(0.5)
     }
     Shortcut {
         sequence: "-"
-        context: Qt.ApplicationShortcut
         enabled: win.imagePreviewVisible
         onActivated: win.adjustImagePreviewZoom(-0.5)
     }
     Shortcut {
         sequence: "0"
-        context: Qt.ApplicationShortcut
         enabled: win.imagePreviewVisible
         onActivated: win.imagePreviewZoom = 1.0
     }
     Shortcut {
         sequence: "Q"
-        context: Qt.ApplicationShortcut
         enabled: !win.overlayOpen && !win.typingInSearch
         onActivated: win.requestQuit()
     }
     Shortcut {
         sequence: "Space"
-        context: Qt.ApplicationShortcut
         enabled: !win.overlayOpen && !win.typingInSearch
         onActivated: win.handleSpaceAction()
     }
     Shortcut {
         sequence: "N"
-        context: Qt.ApplicationShortcut
         enabled: !win.overlayOpen && !win.typingInSearch
         onActivated: win.openNewTableDialog()
     }
     Shortcut {
         sequence: "R"
-        context: Qt.ApplicationShortcut
         enabled: !win.overlayOpen && !win.typingInSearch && backend.currentTableId > 0
         onActivated: win.openEditTableDialog()
     }
     Shortcut {
         sequence: "F"
-        context: Qt.ApplicationShortcut
         enabled: !win.overlayOpen && !win.typingInSearch && backend.currentTableId > 0
         onActivated: win.openFieldsDialog()
     }
     Shortcut {
         sequence: "/"
-        context: Qt.ApplicationShortcut
         enabled: !win.overlayOpen && !win.typingInSearch && backend.fieldCount > 0
         onActivated: searchInput.forceActiveFocus()
     }
     Shortcut {
         sequence: "I"
-        context: Qt.ApplicationShortcut
         enabled: !win.overlayOpen && !win.typingInSearch
         onActivated: backend.importCsvDialog(0)
     }
     Shortcut {
         sequence: "E"
-        context: Qt.ApplicationShortcut
         enabled: !win.overlayOpen && !win.typingInSearch && backend.currentTableId > 0 && backend.fieldCount > 0
         onActivated: backend.exportCsvDialog()
     }
     Shortcut {
         sequence: "O"
-        context: Qt.ApplicationShortcut
         enabled: !win.overlayOpen && !win.typingInSearch
         onActivated: backend.openDatabaseDialog()
     }
     Shortcut {
         sequences: ["Return", "Enter"]
-        context: Qt.ApplicationShortcut
         enabled: !win.overlayOpen && !win.typingInSearch && backend.selectedRecordIndex > 0
         onActivated: win.openRecordDialog(backend.selectedRecordIndex)
     }
     Shortcut {
         sequences: ["Delete", "X"]
-        context: Qt.ApplicationShortcut
         enabled: !win.overlayOpen && !win.typingInSearch && backend.selectedRecordIndex > 0
         onActivated: win.deleteRecordConfirmVisible = true
     }
     Shortcut {
         sequence: "Up"
-        context: Qt.ApplicationShortcut
         enabled: !win.overlayOpen && !win.typingInSearch && backend.recordCount > 0
         onActivated: backend.selectedRowIndex = Math.max(0, backend.selectedRowIndex - 1)
     }
     Shortcut {
         sequence: "Down"
-        context: Qt.ApplicationShortcut
         enabled: !win.overlayOpen && !win.typingInSearch && backend.recordCount > 0
         onActivated: backend.selectedRowIndex = Math.min(backend.recordCount - 1, backend.selectedRowIndex + 1)
     }
     Shortcut {
         sequences: [StandardKey.Undo]
-        context: Qt.ApplicationShortcut
         enabled: !win.overlayOpen && backend.canUndo
         onActivated: backend.undo()
     }
     Shortcut {
         sequences: [StandardKey.Redo, "Ctrl+Shift+Z"]
-        context: Qt.ApplicationShortcut
         enabled: !win.overlayOpen && backend.canRedo
         onActivated: backend.redo()
     }
@@ -549,7 +575,6 @@ ApplicationWindow {
             required property int index
             Shortcut {
                 sequence: String(parent.index + 1)
-                context: Qt.ApplicationShortcut
                 enabled: !win.overlayOpen && !win.typingInSearch && parent.index < backend.tableCount
                 onActivated: backend.selectTableByIndex(parent.index)
             }
@@ -561,7 +586,7 @@ ApplicationWindow {
     Item {
         id: rootContent
         anchors.fill: parent
-        LayoutMirroring.enabled: Qt.application.layoutDirection === Qt.RightToLeft
+        LayoutMirroring.enabled: win.rightToLeft
         LayoutMirroring.childrenInherit: true
 
         HoverHandler {
@@ -576,14 +601,14 @@ ApplicationWindow {
             Rectangle {
                 Layout.preferredWidth: 250
                 Layout.fillHeight: true
-                color: "#141417"
+                color: win.surfaceSidebar
 
                 Rectangle {
                     anchors.right: parent.right
                     anchors.top: parent.top
                     anchors.bottom: parent.bottom
                     width: 1
-                    color: "#26262b"
+                    color: win.borderSubtle
                 }
 
                 ColumnLayout {
@@ -597,33 +622,38 @@ ApplicationWindow {
                         spacing: 8
 
                         Rectangle {
-                            width: 10
-                            height: 10
+                            Layout.preferredWidth: 10
+                            Layout.preferredHeight: 10
                             radius: 5
                             color: theme.accent
                         }
                         Label {
                             text: "AIKKU"
-                            color: "white"
+                            color: win.textPrimary
                             font.pixelSize: 15
                             font.weight: Font.Bold
                             font.letterSpacing: 1.2
                         }
                         Item { Layout.fillWidth: true }
                         Rectangle {
-                            height: 24
-                            width: dbLabel.implicitWidth + 14
+                            Layout.preferredHeight: 24
+                            Layout.preferredWidth: Math.min(130, dbLabel.implicitWidth + 14)
                             radius: Math.min(4, theme.radius)
-                            color: dbHover.hovered ? "#2c2c32" : "#1f1f24"
+                            color: dbHover.hovered ? win.surfaceButtonHover : win.surfaceButton
                             border.width: 1
-                            border.color: "#323238"
+                            border.color: win.borderDefault
 
                             Label {
                                 id: dbLabel
-                                anchors.centerIn: parent
+                                anchors.fill: parent
+                                anchors.leftMargin: 7
+                                anchors.rightMargin: 7
+                                horizontalAlignment: Text.AlignHCenter
+                                verticalAlignment: Text.AlignVCenter
                                 text: backend.databaseName
-                                color: "#b8b8c0"
+                                color: win.textSecondary
                                 font.pixelSize: 11
+                                elide: Text.ElideMiddle
                             }
                             HoverHandler { id: dbHover; cursorShape: Qt.PointingHandCursor }
                             TapHandler { onTapped: backend.openDatabaseDialog() }
@@ -637,21 +667,21 @@ ApplicationWindow {
 
                         Label {
                             text: qsTr("Tables")
-                            color: "#9a9aa2"
+                            color: win.textMuted
                             font.pixelSize: 12
                             font.weight: Font.DemiBold
                         }
                         Label {
                             text: "· " + qsTr("%n tables", "", backend.tableCount)
-                            color: "#6e6e77"
+                            color: win.textSubtle
                             font.pixelSize: 12
                         }
                         Item { Layout.fillWidth: true }
                         Rectangle {
                             id: newTableSidebarBtn
                             objectName: "newTableSidebarBtn"
-                            height: 26
-                            width: newTableSidebarLbl.implicitWidth + 16
+                            Layout.preferredHeight: 26
+                            Layout.preferredWidth: newTableSidebarLbl.implicitWidth + 16
                             radius: Math.min(4, theme.radius)
                             color: newTableSidebarHover.hovered ? Qt.darker(theme.accent, 1.08) : theme.accent
 
@@ -678,6 +708,7 @@ ApplicationWindow {
                         model: backend.tables
 
                         delegate: Item {
+                            id: tableDelegate
                             required property var modelData
                             required property int index
                             width: tablesListView.width
@@ -688,12 +719,12 @@ ApplicationWindow {
                             Rectangle {
                                 anchors.fill: parent
                                 radius: Math.min(4, theme.radius)
-                                color: parent.isCurrent ? "#232329" : (tableItemHover.hovered ? "#1b1b20" : "transparent")
+                                color: parent.isCurrent ? win.surfaceSelected : (tableItemHover.hovered ? win.surfaceHover : "transparent")
                                 border.width: parent.isCurrent ? 1 : 0
                                 border.color: parent.isCurrent ? theme.accent : "transparent"
 
                                 Rectangle {
-                                    visible: parent.parent.isCurrent
+                                    visible: tableDelegate.isCurrent
                                     anchors.left: parent.left
                                     anchors.top: parent.top
                                     anchors.bottom: parent.bottom
@@ -719,16 +750,16 @@ ApplicationWindow {
                                             Label {
                                                 visible: index < 9
                                                 text: String(index + 1)
-                                                color: "#6e6e77"
+                                                color: win.textSubtle
                                                 font.pixelSize: 11
                                                 font.family: "monospace"
                                             }
                                             Label {
                                                 Layout.fillWidth: true
                                                 text: modelData.name
-                                                color: parent.parent.parent.parent.parent.isCurrent ? "white" : "#dcdce2"
+                                                color: tableDelegate.isCurrent ? win.textPrimary : win.textSecondary
                                                 font.pixelSize: 13
-                                                font.weight: parent.parent.parent.parent.parent.isCurrent ? Font.DemiBold : Font.Normal
+                                                font.weight: tableDelegate.isCurrent ? Font.DemiBold : Font.Normal
                                                 elide: Text.ElideRight
                                             }
                                         }
@@ -736,19 +767,19 @@ ApplicationWindow {
                                         Label {
                                             Layout.fillWidth: true
                                             text: modelData.fieldSummary !== "" ? modelData.fieldSummary : qsTr("No attributes")
-                                            color: "#7c7c86"
+                                            color: win.textMuted
                                             font.pixelSize: 11
                                             elide: Text.ElideRight
                                         }
                                     }
 
                                     Rectangle {
-                                        height: 20
-                                        width: Math.max(24, recCountBadge.implicitWidth + 10)
+                                        Layout.preferredHeight: 20
+                                        Layout.preferredWidth: Math.max(24, recCountBadge.implicitWidth + 10)
                                         radius: Math.min(4, theme.radius)
-                                        color: "#18181c"
+                                        color: win.surfaceCard
                                         border.width: 1
-                                        border.color: "#2e2e36"
+                                        border.color: win.borderDefault
 
                                         Label {
                                             id: recCountBadge
@@ -757,7 +788,7 @@ ApplicationWindow {
                                                 var _ = translator.language
                                                 return Number(modelData.recordCount).toLocaleString(Qt.locale(), 'f', 0)
                                             }
-                                            color: "#b4b4be"
+                                            color: win.textSecondary
                                             font.pixelSize: 11
                                         }
                                     }
@@ -772,8 +803,8 @@ ApplicationWindow {
                     // Bottom Sidebar Actions: Import CSV & Sample Table
                     Rectangle {
                         Layout.fillWidth: true
-                        height: 1
-                        color: "#242429"
+                        Layout.preferredHeight: 1
+                        color: win.borderSubtle
                     }
 
                     RowLayout {
@@ -782,16 +813,16 @@ ApplicationWindow {
 
                         Rectangle {
                             Layout.fillWidth: true
-                            height: 32
+                            Layout.preferredHeight: 32
                             radius: Math.min(4, theme.radius)
-                            color: importBtnHover.hovered ? "#292930" : "#1e1e24"
+                            color: importBtnHover.hovered ? win.surfaceButtonHover : win.surfaceButton
                             border.width: 1
-                            border.color: "#32323a"
+                            border.color: win.borderDefault
 
                             Label {
                                 anchors.centerIn: parent
                                 text: qsTr("Import CSV")
-                                color: "#e0e0e6"
+                                color: win.textPrimary
                                 font.pixelSize: 12
                                 elide: Text.ElideRight
                             }
@@ -803,16 +834,16 @@ ApplicationWindow {
                             id: sampleBtn
                             objectName: "sampleBtn"
                             Layout.fillWidth: true
-                            height: 32
+                            Layout.preferredHeight: 32
                             radius: Math.min(4, theme.radius)
-                            color: sampleBtnHover.hovered ? "#292930" : "#1e1e24"
+                            color: sampleBtnHover.hovered ? win.surfaceButtonHover : win.surfaceButton
                             border.width: 1
-                            border.color: "#32323a"
+                            border.color: win.borderDefault
 
                             Label {
                                 anchors.centerIn: parent
                                 text: qsTr("Sample table")
-                                color: "#e0e0e6"
+                                color: win.textPrimary
                                 font.pixelSize: 12
                                 elide: Text.ElideRight
                             }
@@ -822,6 +853,25 @@ ApplicationWindow {
                                 enabled: !backend.busy
                                 onTapped: win.sampleDialogVisible = true
                             }
+                        }
+
+                        Rectangle {
+                            Layout.preferredWidth: 32
+                            Layout.preferredHeight: 32
+                            radius: Math.min(4, theme.radius)
+                            color: helpCornerHover.hovered ? win.surfaceButtonHover : win.surfaceButton
+                            border.width: 1
+                            border.color: win.borderDefault
+
+                            Label {
+                                anchors.centerIn: parent
+                                text: "?"
+                                color: helpCornerHover.hovered ? win.textPrimary : win.textMuted
+                                font.pixelSize: 13
+                                font.weight: Font.DemiBold
+                            }
+                            HoverHandler { id: helpCornerHover; cursorShape: Qt.PointingHandCursor }
+                            TapHandler { onTapped: win.helpVisible = !win.helpVisible }
                         }
                     }
                 }
@@ -837,14 +887,14 @@ ApplicationWindow {
                 Rectangle {
                     visible: backend.errorMessage !== "" || backend.noticeMessage !== ""
                     Layout.fillWidth: true
-                    height: 38
-                    color: backend.errorMessage !== "" ? "#3b1216" : "#1c1c22"
+                    Layout.preferredHeight: 38
+                    color: backend.errorMessage !== "" ? win.dangerBg : win.surfaceCard
 
                     Rectangle {
                         anchors.bottom: parent.bottom
                         width: parent.width
                         height: 1
-                        color: backend.errorMessage !== "" ? "#dc2626" : theme.accent
+                        color: backend.errorMessage !== "" ? win.dangerBorder : theme.accent
                     }
 
                     RowLayout {
@@ -856,21 +906,21 @@ ApplicationWindow {
                         Label {
                             Layout.fillWidth: true
                             text: backend.errorMessage !== "" ? backend.errorMessage : backend.noticeMessage
-                            color: backend.errorMessage !== "" ? "#fca5a5" : theme.accent
+                            color: backend.errorMessage !== "" ? win.dangerText : theme.accent
                             font.pixelSize: 13
                             elide: Text.ElideRight
                         }
 
                         Rectangle {
-                            width: 24
-                            height: 24
+                            Layout.preferredWidth: 24
+                            Layout.preferredHeight: 24
                             radius: Math.min(4, theme.radius)
-                            color: dismissHover.hovered ? "#2c2c34" : "transparent"
+                            color: dismissHover.hovered ? win.surfaceButtonHover : "transparent"
 
                             Label {
                                 anchors.centerIn: parent
                                 text: "×"
-                                color: "#b8b8c2"
+                                color: win.textSecondary
                                 font.pixelSize: 15
                             }
                             HoverHandler { id: dismissHover; cursorShape: Qt.PointingHandCursor }
@@ -893,7 +943,7 @@ ApplicationWindow {
                         Label {
                             Layout.fillWidth: true
                             text: qsTr("No tables yet")
-                            color: "white"
+                            color: win.textPrimary
                             font.pixelSize: 22
                             font.weight: Font.DemiBold
                             horizontalAlignment: Text.AlignHCenter
@@ -902,7 +952,7 @@ ApplicationWindow {
                         Label {
                             Layout.fillWidth: true
                             text: qsTr("Create a custom table with typed attributes, import a CSV collection, or load a sample table.")
-                            color: "#9a9aa4"
+                            color: win.textMuted
                             font.pixelSize: 14
                             wrapMode: Text.WordWrap
                             horizontalAlignment: Text.AlignHCenter
@@ -940,14 +990,14 @@ ApplicationWindow {
                     // Top Table Toolbar
                     Rectangle {
                         Layout.fillWidth: true
-                        height: 62
-                        color: "#121215"
+                        Layout.preferredHeight: 62
+                        color: win.surfaceSidebar
 
                         Rectangle {
                             anchors.bottom: parent.bottom
                             width: parent.width
                             height: 1
-                            color: "#24242a"
+                            color: win.borderSubtle
                         }
 
                         RowLayout {
@@ -958,7 +1008,7 @@ ApplicationWindow {
 
                             Label {
                                 text: backend.currentTableName
-                                color: "white"
+                                color: win.textPrimary
                                 font.pixelSize: 20
                                 font.weight: Font.Bold
                                 elide: Text.ElideRight
@@ -966,18 +1016,18 @@ ApplicationWindow {
                             }
 
                             Rectangle {
-                                height: 24
-                                width: topCountLabel.implicitWidth + 16
+                                Layout.preferredHeight: 24
+                                Layout.preferredWidth: topCountLabel.implicitWidth + 16
                                 radius: Math.min(4, theme.radius)
-                                color: "#1e1e24"
+                                color: win.surfaceButton
                                 border.width: 1
-                                border.color: "#2e2e36"
+                                border.color: win.borderDefault
 
                                 Label {
                                     id: topCountLabel
                                     anchors.centerIn: parent
                                     text: qsTr("%n records", "", backend.recordCount)
-                                    color: "#c4c4ce"
+                                    color: win.textSecondary
                                     font.pixelSize: 12
                                 }
                             }
@@ -989,8 +1039,8 @@ ApplicationWindow {
                                 id: addRecordBtn
                                 objectName: "addRecordBtn"
                                 visible: backend.fieldCount > 0
-                                height: 34
-                                width: addRecordLbl.implicitWidth + 24
+                                Layout.preferredHeight: 34
+                                Layout.preferredWidth: addRecordLbl.implicitWidth + 24
                                 radius: Math.min(4, theme.radius)
                                 color: addRecHover.hovered ? Qt.darker(theme.accent, 1.08) : theme.accent
 
@@ -1010,18 +1060,18 @@ ApplicationWindow {
                             Rectangle {
                                 id: attrsBtn
                                 objectName: "attrsBtn"
-                                height: 34
-                                width: attrsBtnLbl.implicitWidth + 22
+                                Layout.preferredHeight: 34
+                                Layout.preferredWidth: attrsBtnLbl.implicitWidth + 22
                                 radius: Math.min(4, theme.radius)
-                                color: attrsBtnHover.hovered ? "#2a2a32" : "#1e1e24"
+                                color: attrsBtnHover.hovered ? win.surfaceButtonHover : win.surfaceButton
                                 border.width: 1
-                                border.color: "#34343d"
+                                border.color: win.borderDefault
 
                                 Label {
                                     id: attrsBtnLbl
                                     anchors.centerIn: parent
                                     text: qsTr("Attributes") + " (" + qsTr("%n fields", "", backend.fieldCount) + ")"
-                                    color: "#e4e4ec"
+                                    color: win.textPrimary
                                     font.pixelSize: 12
                                     font.weight: Font.DemiBold
                                 }
@@ -1031,18 +1081,18 @@ ApplicationWindow {
 
                             // Edit Table Button
                             Rectangle {
-                                height: 34
-                                width: editTableLbl.implicitWidth + 20
+                                Layout.preferredHeight: 34
+                                Layout.preferredWidth: editTableLbl.implicitWidth + 20
                                 radius: Math.min(4, theme.radius)
-                                color: editTableHover.hovered ? "#2a2a32" : "#1e1e24"
+                                color: editTableHover.hovered ? win.surfaceButtonHover : win.surfaceButton
                                 border.width: 1
-                                border.color: "#34343d"
+                                border.color: win.borderDefault
 
                                 Label {
                                     id: editTableLbl
                                     anchors.centerIn: parent
                                     text: qsTr("Edit table")
-                                    color: "#d4d4dc"
+                                    color: win.textSecondary
                                     font.pixelSize: 12
                                 }
                                 HoverHandler { id: editTableHover; cursorShape: Qt.PointingHandCursor }
@@ -1052,18 +1102,18 @@ ApplicationWindow {
                             // Export CSV Button
                             Rectangle {
                                 visible: backend.fieldCount > 0
-                                height: 34
-                                width: exportCsvLbl.implicitWidth + 20
+                                Layout.preferredHeight: 34
+                                Layout.preferredWidth: exportCsvLbl.implicitWidth + 20
                                 radius: Math.min(4, theme.radius)
-                                color: exportCsvHover.hovered ? "#2a2a32" : "#1e1e24"
+                                color: exportCsvHover.hovered ? win.surfaceButtonHover : win.surfaceButton
                                 border.width: 1
-                                border.color: "#34343d"
+                                border.color: win.borderDefault
 
                                 Label {
                                     id: exportCsvLbl
                                     anchors.centerIn: parent
                                     text: qsTr("Export CSV")
-                                    color: "#d4d4dc"
+                                    color: win.textSecondary
                                     font.pixelSize: 12
                                 }
                                 HoverHandler { id: exportCsvHover; cursorShape: Qt.PointingHandCursor }
@@ -1072,18 +1122,18 @@ ApplicationWindow {
 
                             // Delete Table Button
                             Rectangle {
-                                height: 34
-                                width: delTableLbl.implicitWidth + 20
+                                Layout.preferredHeight: 34
+                                Layout.preferredWidth: delTableLbl.implicitWidth + 20
                                 radius: Math.min(4, theme.radius)
-                                color: delTableHover.hovered ? "#3f181c" : "#1e1e24"
+                                color: delTableHover.hovered ? win.dangerBgHover : win.surfaceButton
                                 border.width: 1
-                                border.color: delTableHover.hovered ? "#dc2626" : "#34343d"
+                                border.color: delTableHover.hovered ? win.dangerBorder : win.borderDefault
 
                                 Label {
                                     id: delTableLbl
                                     anchors.centerIn: parent
                                     text: qsTr("Delete")
-                                    color: delTableHover.hovered ? "#fca5a5" : "#b8b8c2"
+                                    color: delTableHover.hovered ? win.dangerText : win.textSecondary
                                     font.pixelSize: 12
                                 }
                                 HoverHandler { id: delTableHover; cursorShape: Qt.PointingHandCursor }
@@ -1096,14 +1146,14 @@ ApplicationWindow {
                     Rectangle {
                         visible: backend.fieldCount > 0
                         Layout.fillWidth: true
-                        height: 52
-                        color: "#111114"
+                        Layout.preferredHeight: 52
+                        color: win.surfaceAlt
 
                         Rectangle {
                             anchors.bottom: parent.bottom
                             width: parent.width
                             height: 1
-                            color: "#222228"
+                            color: win.borderSubtle
                         }
 
                         RowLayout {
@@ -1115,11 +1165,11 @@ ApplicationWindow {
                             // Search Box
                             Rectangle {
                                 Layout.preferredWidth: 230
-                                height: 32
+                                Layout.preferredHeight: 32
                                 radius: Math.min(4, theme.radius)
-                                color: "#1a1a1f"
+                                color: win.surfaceCard
                                 border.width: searchInput.activeFocus ? 2 : 1
-                                border.color: searchInput.activeFocus ? theme.accent : "#2e2e36"
+                                border.color: searchInput.activeFocus ? theme.accent : win.borderDefault
 
                                 TextInput {
                                     id: searchInput
@@ -1128,7 +1178,7 @@ ApplicationWindow {
                                     anchors.leftMargin: 10
                                     anchors.rightMargin: 10
                                     verticalAlignment: TextInput.AlignVCenter
-                                    color: "white"
+                                    color: win.textPrimary
                                     font.pixelSize: 13
                                     selectByMouse: true
                                     clip: true
@@ -1142,7 +1192,7 @@ ApplicationWindow {
                                         verticalAlignment: Text.AlignVCenter
                                         visible: searchInput.text === "" && !searchInput.activeFocus
                                         text: qsTr("Search records (/)")
-                                        color: "#6e6e78"
+                                        color: win.textSubtle
                                         font.pixelSize: 12
                                     }
                                 }
@@ -1158,7 +1208,7 @@ ApplicationWindow {
 
                                     Label {
                                         text: modelData.name + ":"
-                                        color: "#9a9aa4"
+                                        color: win.textMuted
                                         font.pixelSize: 12
                                     }
 
@@ -1168,12 +1218,12 @@ ApplicationWindow {
                                         spacing: 4
 
                                         Rectangle {
-                                            width: 104
-                                            height: 30
+                                            Layout.preferredWidth: 104
+                                            Layout.preferredHeight: 30
                                             radius: Math.min(4, theme.radius)
-                                            color: "#1a1a1f"
+                                            color: win.surfaceCard
                                             border.width: 1
-                                            border.color: "#2e2e36"
+                                            border.color: win.borderDefault
 
                                             TextInput {
                                                 id: dateStartField
@@ -1181,7 +1231,7 @@ ApplicationWindow {
                                                 anchors.leftMargin: 6
                                                 anchors.rightMargin: 6
                                                 verticalAlignment: TextInput.AlignVCenter
-                                                color: "white"
+                                                color: win.textPrimary
                                                 font.pixelSize: 12
                                                 selectByMouse: true
                                                 text: backend.dateFilterStart(modelData.id)
@@ -1192,19 +1242,19 @@ ApplicationWindow {
                                                     verticalAlignment: Text.AlignVCenter
                                                     visible: dateStartField.text === "" && !dateStartField.activeFocus
                                                     text: qsTr("From")
-                                                    color: "#64646e"
+                                                    color: win.textSubtle
                                                     font.pixelSize: 11
                                                 }
                                             }
                                         }
 
                                         Rectangle {
-                                            width: 104
-                                            height: 30
+                                            Layout.preferredWidth: 104
+                                            Layout.preferredHeight: 30
                                             radius: Math.min(4, theme.radius)
-                                            color: "#1a1a1f"
+                                            color: win.surfaceCard
                                             border.width: 1
-                                            border.color: "#2e2e36"
+                                            border.color: win.borderDefault
 
                                             TextInput {
                                                 id: dateEndField
@@ -1212,7 +1262,7 @@ ApplicationWindow {
                                                 anchors.leftMargin: 6
                                                 anchors.rightMargin: 6
                                                 verticalAlignment: TextInput.AlignVCenter
-                                                color: "white"
+                                                color: win.textPrimary
                                                 font.pixelSize: 12
                                                 selectByMouse: true
                                                 text: backend.dateFilterEnd(modelData.id)
@@ -1223,7 +1273,7 @@ ApplicationWindow {
                                                     verticalAlignment: Text.AlignVCenter
                                                     visible: dateEndField.text === "" && !dateEndField.activeFocus
                                                     text: qsTr("To")
-                                                    color: "#64646e"
+                                                    color: win.textSubtle
                                                     font.pixelSize: 11
                                                 }
                                             }
@@ -1233,22 +1283,22 @@ ApplicationWindow {
                                     // Value selector pill cycles through All + filterChoices
                                     Rectangle {
                                         visible: modelData.datatype !== "Date"
-                                        height: 30
-                                        width: Math.max(84, filterPillLbl.implicitWidth + 20)
+                                        Layout.preferredHeight: 30
+                                        Layout.preferredWidth: Math.max(84, filterPillLbl.implicitWidth + 20)
                                         radius: Math.min(4, theme.radius)
                                         readonly property string currentVal: {
                                             var _ = backend.hasActiveFilters
                                             return backend.fieldFilter(modelData.id)
                                         }
-                                        color: currentVal !== "" ? "#262632" : "#1a1a1f"
+                                        color: currentVal !== "" ? win.surfaceSelected : win.surfaceCard
                                         border.width: 1
-                                        border.color: currentVal !== "" ? theme.accent : "#2e2e36"
+                                        border.color: currentVal !== "" ? theme.accent : win.borderDefault
 
                                         Label {
                                             id: filterPillLbl
                                             anchors.centerIn: parent
                                             text: parent.currentVal === "" ? qsTr("All") : parent.currentVal
-                                            color: parent.currentVal === "" ? "#b0b0ba" : "white"
+                                            color: parent.currentVal === "" ? win.textSecondary : win.textPrimary
                                             font.pixelSize: 12
                                         }
                                         HoverHandler { cursorShape: Qt.PointingHandCursor }
@@ -1269,12 +1319,12 @@ ApplicationWindow {
 
                             Rectangle {
                                 visible: backend.hasActiveFilters
-                                height: 28
-                                width: clearFilterLbl.implicitWidth + 18
+                                Layout.preferredHeight: 28
+                                Layout.preferredWidth: clearFilterLbl.implicitWidth + 18
                                 radius: Math.min(4, theme.radius)
-                                color: clearFilterHover.hovered ? "#2c2c34" : "#1e1e24"
+                                color: clearFilterHover.hovered ? win.surfaceButtonHover : win.surfaceButton
                                 border.width: 1
-                                border.color: "#383842"
+                                border.color: win.borderStrong
 
                                 Label {
                                     id: clearFilterLbl
@@ -1307,7 +1357,7 @@ ApplicationWindow {
                             Label {
                                 Layout.alignment: Qt.AlignHCenter
                                 text: qsTr("This table has no attributes yet.")
-                                color: "#d4d4dc"
+                                color: win.textSecondary
                                 font.pixelSize: 16
                                 font.weight: Font.DemiBold
                             }
@@ -1333,7 +1383,7 @@ ApplicationWindow {
                         readonly property int sumMinFieldWidths: {
                             var flist = backend.fields
                             var sum = 0
-                            for (var i = 0; i < flist.length; ++i)
+                            for (let i = 0; i < flist.length; ++i)
                                 sum += Math.max(96, Number(flist[i].contentWidth) || 120)
                             return sum
                         }
@@ -1391,7 +1441,7 @@ ApplicationWindow {
                                     if (dx === 0 && (event.modifiers & Qt.ShiftModifier))
                                         dx = event.angleDelta.y
                                     if (dx !== 0 && horizFlick.contentWidth > horizFlick.width) {
-                                        var maxScroll = horizFlick.contentWidth - horizFlick.width
+                                        let maxScroll = horizFlick.contentWidth - horizFlick.width
                                         horizFlick.contentX = Math.max(0, Math.min(maxScroll, horizFlick.contentX - dx))
                                         event.accepted = true
                                     } else {
@@ -1408,14 +1458,14 @@ ApplicationWindow {
                                 // Column Header Row
                                 Rectangle {
                                     Layout.fillWidth: true
-                                    height: 40
-                                    color: "#16161a"
+                                    Layout.preferredHeight: 40
+                                    color: win.surfaceSidebar
 
                                     Rectangle {
                                         anchors.bottom: parent.bottom
                                         width: parent.width
                                         height: 1
-                                        color: "#282830"
+                                        color: win.borderSubtle
                                     }
 
                                     Row {
@@ -1428,7 +1478,7 @@ ApplicationWindow {
                                             Label {
                                                 anchors.centerIn: parent
                                                 text: "#"
-                                                color: "#7a7a84"
+                                                color: win.textMuted
                                                 font.pixelSize: 12
                                                 font.weight: Font.DemiBold
                                             }
@@ -1443,7 +1493,7 @@ ApplicationWindow {
                                                 required property int index
                                                 width: dataGridContainer.columnWidthAt(index)
                                                 height: 40
-                                                color: colHeaderHover.hovered ? "#1f1f26" : "transparent"
+                                                color: colHeaderHover.hovered ? win.surfaceHover : "transparent"
 
                                                 RowLayout {
                                                     anchors.fill: parent
@@ -1454,7 +1504,7 @@ ApplicationWindow {
                                                     Label {
                                                         Layout.fillWidth: true
                                                         text: modelData.name + (modelData.obligatoire ? " *" : "")
-                                                        color: backend.sortFieldId === modelData.id ? theme.accent : "#dcdce4"
+                                                        color: backend.sortFieldId === modelData.id ? theme.accent : win.textSecondary
                                                         font.pixelSize: 12
                                                         font.weight: Font.DemiBold
                                                         horizontalAlignment: (modelData.datatype === "Number" || modelData.datatype === "Euros" || modelData.datatype === "Formula")
@@ -1480,7 +1530,7 @@ ApplicationWindow {
                                         Rectangle {
                                             width: 96
                                             height: 40
-                                            color: updHeaderHover.hovered ? "#1f1f26" : "transparent"
+                                            color: updHeaderHover.hovered ? win.surfaceHover : "transparent"
 
                                             RowLayout {
                                                 anchors.fill: parent
@@ -1491,7 +1541,7 @@ ApplicationWindow {
                                                 Label {
                                                     Layout.fillWidth: true
                                                     text: qsTr("Updated")
-                                                    color: backend.sortFieldId === 0 ? theme.accent : "#9a9aa4"
+                                                    color: backend.sortFieldId === 0 ? theme.accent : win.textMuted
                                                     font.pixelSize: 12
                                                     font.weight: Font.DemiBold
                                                     elide: Text.ElideRight
@@ -1536,7 +1586,7 @@ ApplicationWindow {
                                         text: backend.hasActiveFilters
                                             ? qsTr("No records match the active filters.")
                                             : qsTr("No records yet. Press Space to add one.")
-                                        color: "#7a7a84"
+                                        color: win.textMuted
                                         font.pixelSize: 14
                                     }
 
@@ -1553,11 +1603,11 @@ ApplicationWindow {
                                         Rectangle {
                                             anchors.fill: parent
                                             color: parent.isSelected
-                                                ? "#1f2029"
-                                                : (rowHover.hovered ? "#17171c" : (index % 2 === 1 ? "#111114" : "#0e0e10"))
+                                                ? win.surfaceSelected
+                                                : (rowHover.hovered ? win.surfaceHover : (index % 2 === 1 ? win.surfaceAlt : win.surfaceBase))
 
                                             Rectangle {
-                                                visible: parent.parent.isSelected
+                                                visible: rowDelegate.isSelected
                                                 anchors.left: parent.left
                                                 anchors.top: parent.top
                                                 anchors.bottom: parent.bottom
@@ -1569,7 +1619,7 @@ ApplicationWindow {
                                                 anchors.bottom: parent.bottom
                                                 width: parent.width
                                                 height: 1
-                                                color: "#1c1c22"
+                                                color: win.surfaceCard
                                             }
 
                                             MouseArea {
@@ -1591,7 +1641,7 @@ ApplicationWindow {
                                                     Label {
                                                         anchors.centerIn: parent
                                                         text: String(modelData.recordIndex)
-                                                        color: "#70707a"
+                                                        color: win.textSubtle
                                                         font.pixelSize: 12
                                                         font.family: "monospace"
                                                     }
@@ -1641,15 +1691,15 @@ ApplicationWindow {
                                                             width: yesNoLbl.implicitWidth + 14
                                                             radius: Math.min(4, theme.radius)
                                                             readonly property bool isYes: modelData.rawValue === "true"
-                                                            color: isYes ? "#143822" : "#24242b"
+                                                            color: isYes ? win.successBg : win.surfaceCard
                                                             border.width: 1
-                                                            border.color: isYes ? "#22c55e" : "#3a3a44"
+                                                            border.color: isYes ? win.successBorder : win.borderDefault
 
                                                             Label {
                                                                 id: yesNoLbl
                                                                 anchors.centerIn: parent
                                                                 text: parent.isYes ? qsTr("Yes") : qsTr("No")
-                                                                color: parent.isYes ? "#86efac" : "#a0a0aa"
+                                                                color: parent.isYes ? win.successText : win.textMuted
                                                                 font.pixelSize: 11
                                                                 font.weight: Font.DemiBold
                                                             }
@@ -1665,9 +1715,9 @@ ApplicationWindow {
                                                             width: 40
                                                             height: 40
                                                             radius: Math.min(4, theme.radius)
-                                                            color: "#18181f"
+                                                            color: win.surfaceCard
                                                             border.width: 1
-                                                            border.color: imgThumbHover.hovered ? theme.accent : "#34343e"
+                                                            border.color: imgThumbHover.hovered ? theme.accent : win.borderDefault
                                                             clip: true
 
                                                             Image {
@@ -1708,9 +1758,9 @@ ApplicationWindow {
                                                             height: 26
                                                             width: Math.min(parent.width - 20, fileChipRow.implicitWidth + 14)
                                                             radius: Math.min(4, theme.radius)
-                                                            color: fileChipHover.hovered ? "#24242f" : "#18181f"
+                                                            color: fileChipHover.hovered ? win.surfaceHover : win.surfaceCard
                                                             border.width: 1
-                                                            border.color: fileChipHover.hovered ? theme.accent : "#32323d"
+                                                            border.color: fileChipHover.hovered ? theme.accent : win.borderDefault
 
                                                             RowLayout {
                                                                 id: fileChipRow
@@ -1722,8 +1772,8 @@ ApplicationWindow {
                                                                 Rectangle {
                                                                     implicitWidth: fileExtLbl.implicitWidth + 10
                                                                     implicitHeight: 18
-                                                                    width: fileExtLbl.implicitWidth + 10
-                                                                    height: 18
+                                                                    Layout.preferredWidth: fileExtLbl.implicitWidth + 10
+                                                                    Layout.preferredHeight: 18
                                                                     radius: Math.min(3, theme.radius)
                                                                     color: win.fileBadgeColor(modelData.fileExt)
 
@@ -1741,7 +1791,7 @@ ApplicationWindow {
                                                                 Label {
                                                                     Layout.fillWidth: true
                                                                     text: modelData.fileName
-                                                                    color: fileChipHover.hovered ? "white" : "#dcdce4"
+                                                                    color: fileChipHover.hovered ? win.textPrimary : win.textSecondary
                                                                     font.pixelSize: 12
                                                                     elide: Text.ElideMiddle
                                                                 }
@@ -1777,7 +1827,7 @@ ApplicationWindow {
                                                                 : Text.AlignLeft
                                                             color: modelData.datatype === "Formula"
                                                                 ? theme.accent
-                                                                : (modelData.datatype === "Stars" ? "#fbbf24" : "#e8e8ee")
+                                                                : (modelData.datatype === "Stars" ? win.starColor : win.textPrimary)
                                                             font.pixelSize: 13
                                                             font.weight: modelData.datatype === "Formula" ? Font.DemiBold : Font.Normal
                                                             elide: Text.ElideRight
@@ -1797,7 +1847,7 @@ ApplicationWindow {
                                                         anchors.rightMargin: 8
                                                         verticalAlignment: Text.AlignVCenter
                                                         text: modelData.updatedAt.slice(5)
-                                                        color: "#7c7c86"
+                                                        color: win.textMuted
                                                         font.pixelSize: 11
                                                         font.family: "monospace"
                                                         elide: Text.ElideRight
@@ -1816,15 +1866,15 @@ ApplicationWindow {
                                                         height: 26
                                                         width: editRowLbl.implicitWidth + 14
                                                         radius: Math.min(4, theme.radius)
-                                                        color: editRowHover.hovered ? "#2c2c34" : "#1c1c22"
+                                                        color: editRowHover.hovered ? win.surfaceButtonHover : win.surfaceCard
                                                         border.width: 1
-                                                        border.color: "#32323c"
+                                                        border.color: win.borderDefault
 
                                                         Label {
                                                             id: editRowLbl
                                                             anchors.centerIn: parent
                                                             text: qsTr("Edit")
-                                                            color: "#d8d8e0"
+                                                            color: win.textSecondary
                                                             font.pixelSize: 11
                                                         }
                                                         HoverHandler { id: editRowHover; cursorShape: Qt.PointingHandCursor }
@@ -1841,14 +1891,14 @@ ApplicationWindow {
                                                         height: 26
                                                         width: 26
                                                         radius: Math.min(4, theme.radius)
-                                                        color: delRowHover.hovered ? "#3f181c" : "#1c1c22"
+                                                        color: delRowHover.hovered ? win.dangerBgHover : win.surfaceCard
                                                         border.width: 1
-                                                        border.color: delRowHover.hovered ? "#dc2626" : "#32323c"
+                                                        border.color: delRowHover.hovered ? win.dangerBorder : win.borderDefault
 
                                                         Label {
                                                             anchors.centerIn: parent
                                                             text: "×"
-                                                            color: delRowHover.hovered ? "#fca5a5" : "#9a9aa4"
+                                                            color: delRowHover.hovered ? win.dangerText : win.textMuted
                                                             font.pixelSize: 13
                                                         }
                                                         HoverHandler { id: delRowHover; cursorShape: Qt.PointingHandCursor }
@@ -1871,14 +1921,14 @@ ApplicationWindow {
                                 Rectangle {
                                     visible: backend.hasFooterRow && backend.recordCount > 0
                                     Layout.fillWidth: true
-                                    height: 40
-                                    color: "#16161b"
+                                    Layout.preferredHeight: 40
+                                    color: win.surfaceSidebar
 
                                     Rectangle {
                                         anchors.top: parent.top
                                         width: parent.width
                                         height: 1
-                                        color: "#2c2c36"
+                                        color: win.surfaceButtonHover
                                     }
 
                                     Row {
@@ -1948,7 +1998,7 @@ ApplicationWindow {
                 anchors.fill: parent
                 anchors.margins: 10
                 visible: fileDropArea.containsDrag
-                color: "#cc0e0e10"
+                color: win.scrimColor
                 border.color: theme.accent
                 border.width: 2
                 radius: theme.radius
@@ -1963,32 +2013,11 @@ ApplicationWindow {
             }
         }
 
-        // --- Subtle Help Toggle (?) in the bottom-right corner ---
-        Rectangle {
-            anchors.right: parent.right
-            anchors.bottom: parent.bottom
-            anchors.margins: 10
-            width: 24
-            height: 24
-            radius: 12
-            color: helpCornerHover.hovered ? "#2c2c2f" : "transparent"
-
-            Text {
-                anchors.centerIn: parent
-                text: "?"
-                color: helpCornerHover.hovered ? "white" : "#7a7a80"
-                font.pixelSize: 14
-                font.weight: Font.DemiBold
-            }
-            HoverHandler { id: helpCornerHover; cursorShape: Qt.PointingHandCursor }
-            TapHandler { onTapped: win.helpVisible = !win.helpVisible }
-        }
-
         // --- Dialog 1: Create / Edit Table ---
         Rectangle {
             visible: win.tableDialogVisible
             anchors.fill: parent
-            color: "#cc000000"
+            color: win.scrimColor
 
             MouseArea {
                 anchors.fill: parent
@@ -2010,7 +2039,7 @@ ApplicationWindow {
 
                     Label {
                         text: win.editingTableId > 0 ? qsTr("Edit table") : qsTr("New table")
-                        color: "white"
+                        color: win.textPrimary
                         font.pixelSize: 17
                         font.weight: Font.DemiBold
                     }
@@ -2021,17 +2050,17 @@ ApplicationWindow {
 
                         Label {
                             text: qsTr("Table name")
-                            color: "#b8b8c2"
+                            color: win.textSecondary
                             font.pixelSize: 12
                         }
 
                         Rectangle {
                             Layout.fillWidth: true
-                            height: 36
+                            Layout.preferredHeight: 36
                             radius: Math.min(4, theme.radius)
-                            color: "#121216"
+                            color: win.surfaceInput
                             border.width: tableNameInput.activeFocus ? 2 : 1
-                            border.color: tableNameInput.activeFocus ? theme.accent : "#383842"
+                            border.color: tableNameInput.activeFocus ? theme.accent : win.borderStrong
 
                             TextInput {
                                 id: tableNameInput
@@ -2040,7 +2069,7 @@ ApplicationWindow {
                                 anchors.leftMargin: 10
                                 anchors.rightMargin: 10
                                 verticalAlignment: TextInput.AlignVCenter
-                                color: "white"
+                                color: win.textPrimary
                                 font.pixelSize: 14
                                 selectByMouse: true
                                 text: win.tableDialogName
@@ -2055,12 +2084,12 @@ ApplicationWindow {
                     RowLayout {
                         spacing: 10
                         Rectangle {
-                            width: 20
-                            height: 20
+                            Layout.preferredWidth: 20
+                            Layout.preferredHeight: 20
                             radius: Math.min(4, theme.radius)
-                            color: win.tableDialogLifo ? theme.accent : "#18181d"
+                            color: win.tableDialogLifo ? theme.accent : win.surfaceCard
                             border.width: 1
-                            border.color: win.tableDialogLifo ? theme.accent : "#44444f"
+                            border.color: win.tableDialogLifo ? theme.accent : win.borderStrong
 
                             Label {
                                 anchors.centerIn: parent
@@ -2075,7 +2104,7 @@ ApplicationWindow {
                         }
                         Label {
                             text: qsTr("Newest records first (LIFO)")
-                            color: "#d4d4dc"
+                            color: win.textSecondary
                             font.pixelSize: 13
                         }
                     }
@@ -2103,7 +2132,7 @@ ApplicationWindow {
         Rectangle {
             visible: win.fieldsDialogVisible
             anchors.fill: parent
-            color: "#cc000000"
+            color: win.scrimColor
 
             MouseArea {
                 anchors.fill: parent
@@ -2129,7 +2158,7 @@ ApplicationWindow {
                         Label {
                             Layout.fillWidth: true
                             text: qsTr("Attributes for \"%1\"").arg(backend.currentTableName)
-                            color: "white"
+                            color: win.textPrimary
                             font.pixelSize: 17
                             font.weight: Font.DemiBold
                             elide: Text.ElideRight
@@ -2145,9 +2174,9 @@ ApplicationWindow {
                         Layout.fillWidth: true
                         Layout.fillHeight: true
                         radius: Math.min(4, theme.radius)
-                        color: "#131317"
+                        color: win.surfaceSidebar
                         border.width: 1
-                        border.color: "#2c2c34"
+                        border.color: win.surfaceButtonHover
 
                         ListView {
                             id: schemaFieldsList
@@ -2161,7 +2190,7 @@ ApplicationWindow {
                                 anchors.centerIn: parent
                                 visible: backend.fieldCount === 0
                                 text: qsTr("No attributes yet. Add one below.")
-                                color: "#7c7c86"
+                                color: win.textMuted
                                 font.pixelSize: 13
                             }
 
@@ -2171,7 +2200,7 @@ ApplicationWindow {
                                 width: schemaFieldsList.width
                                 height: 40
                                 radius: Math.min(4, theme.radius)
-                                color: win.editingFieldId === modelData.id ? "#24242e" : "#1a1a20"
+                                color: win.editingFieldId === modelData.id ? win.surfaceSelected : win.surfaceCard
                                 border.width: win.editingFieldId === modelData.id ? 1 : 0
                                 border.color: theme.accent
 
@@ -2183,23 +2212,23 @@ ApplicationWindow {
 
                                     Label {
                                         text: String(index + 1) + "."
-                                        color: "#70707a"
+                                        color: win.textSubtle
                                         font.pixelSize: 12
                                         font.family: "monospace"
                                     }
 
                                     Label {
                                         text: modelData.name
-                                        color: "white"
+                                        color: win.textPrimary
                                         font.pixelSize: 13
                                         font.weight: Font.DemiBold
                                     }
 
                                     Rectangle {
-                                        height: 20
-                                        width: dtypeBadge.implicitWidth + 12
+                                        Layout.preferredHeight: 20
+                                        Layout.preferredWidth: dtypeBadge.implicitWidth + 12
                                         radius: Math.min(4, theme.radius)
-                                        color: "#262630"
+                                        color: win.surfaceButtonHover
                                         Label {
                                             id: dtypeBadge
                                             anchors.centerIn: parent
@@ -2219,50 +2248,50 @@ ApplicationWindow {
                                             if (modelData.operation !== "") tags.push(modelData.operation === "Average" ? qsTr("Average") : qsTr("Sum"))
                                             return tags.join(" · ")
                                         }
-                                        color: "#9a9aa6"
+                                        color: win.textMuted
                                         font.pixelSize: 11
                                         elide: Text.ElideRight
                                     }
 
                                     // Move Up / Down
                                     Rectangle {
-                                        width: 24; height: 24
+                                        Layout.preferredWidth: 24; Layout.preferredHeight: 24
                                         radius: Math.min(4, theme.radius)
-                                        color: "#24242c"
+                                        color: win.surfaceButton
                                         enabled: index > 0
                                         opacity: enabled ? 1.0 : 0.4
-                                        Label { anchors.centerIn: parent; text: "↑"; color: "white"; font.pixelSize: 12 }
+                                        Label { anchors.centerIn: parent; text: "↑"; color: win.textPrimary; font.pixelSize: 12 }
                                         HoverHandler { cursorShape: Qt.PointingHandCursor }
                                         TapHandler { onTapped: backend.moveField(modelData.id, -1) }
                                     }
                                     Rectangle {
-                                        width: 24; height: 24
+                                        Layout.preferredWidth: 24; Layout.preferredHeight: 24
                                         radius: Math.min(4, theme.radius)
-                                        color: "#24242c"
+                                        color: win.surfaceButton
                                         enabled: index + 1 < backend.fieldCount
                                         opacity: enabled ? 1.0 : 0.4
-                                        Label { anchors.centerIn: parent; text: "↓"; color: "white"; font.pixelSize: 12 }
+                                        Label { anchors.centerIn: parent; text: "↓"; color: win.textPrimary; font.pixelSize: 12 }
                                         HoverHandler { cursorShape: Qt.PointingHandCursor }
                                         TapHandler { onTapped: backend.moveField(modelData.id, 1) }
                                     }
 
                                     // Edit Field
                                     Rectangle {
-                                        height: 24
-                                        width: editFldLbl.implicitWidth + 14
+                                        Layout.preferredHeight: 24
+                                        Layout.preferredWidth: editFldLbl.implicitWidth + 14
                                         radius: Math.min(4, theme.radius)
-                                        color: "#24242c"
-                                        Label { id: editFldLbl; anchors.centerIn: parent; text: qsTr("Edit"); color: "#e0e0e8"; font.pixelSize: 11 }
+                                        color: win.surfaceButton
+                                        Label { id: editFldLbl; anchors.centerIn: parent; text: qsTr("Edit"); color: win.textPrimary; font.pixelSize: 11 }
                                         HoverHandler { cursorShape: Qt.PointingHandCursor }
                                         TapHandler { onTapped: win.startEditField(modelData) }
                                     }
 
                                     // Delete Field
                                     Rectangle {
-                                        width: 24; height: 24
+                                        Layout.preferredWidth: 24; Layout.preferredHeight: 24
                                         radius: Math.min(4, theme.radius)
-                                        color: "#2c181b"
-                                        Label { anchors.centerIn: parent; text: "×"; color: "#fca5a5"; font.pixelSize: 13 }
+                                        color: win.dangerBg
+                                        Label { anchors.centerIn: parent; text: "×"; color: win.dangerText; font.pixelSize: 13 }
                                         HoverHandler { cursorShape: Qt.PointingHandCursor }
                                         TapHandler { onTapped: backend.deleteField(modelData.id) }
                                     }
@@ -2280,9 +2309,9 @@ ApplicationWindow {
                         Layout.preferredHeight: fieldFormCol.implicitHeight + 24
                         Layout.minimumHeight: fieldFormCol.implicitHeight + 24
                         radius: Math.min(4, theme.radius)
-                        color: "#16161b"
+                        color: win.surfaceSidebar
                         border.width: 1
-                        border.color: "#2c2c34"
+                        border.color: win.surfaceButtonHover
 
                         ColumnLayout {
                             id: fieldFormCol
@@ -2311,15 +2340,15 @@ ApplicationWindow {
                                         width: dtChipLbl.implicitWidth + 16
                                         radius: Math.min(4, theme.radius)
                                         readonly property bool active: win.fieldFormDatatype === modelData.code
-                                        color: active ? theme.accent : "#22222a"
+                                        color: active ? theme.accent : win.surfaceButton
                                         border.width: 1
-                                        border.color: active ? theme.accent : "#34343e"
+                                        border.color: active ? theme.accent : win.borderDefault
 
                                         Label {
                                             id: dtChipLbl
                                             anchors.centerIn: parent
                                             text: modelData.label
-                                            color: parent.active ? theme.accentForeground : "#d4d4dc"
+                                            color: parent.active ? theme.accentForeground : win.textSecondary
                                             font.pixelSize: 11
                                             font.weight: parent.active ? Font.DemiBold : Font.Normal
                                         }
@@ -2328,8 +2357,8 @@ ApplicationWindow {
                                             onTapped: {
                                                 win.fieldFormDatatype = modelData.code
                                                 if (modelData.code === "Relation" && win.relationTargetTable === "") {
-                                                    var tlist = backend.tables
-                                                    for (var i = 0; i < tlist.length; ++i) {
+                                                    let tlist = backend.tables
+                                                    for (let i = 0; i < tlist.length; ++i) {
                                                         if (tlist[i].id !== backend.currentTableId) {
                                                             win.setRelationTarget(tlist[i].name, "")
                                                             break
@@ -2352,11 +2381,11 @@ ApplicationWindow {
                                 Rectangle {
                                     Layout.preferredWidth: 220
                                     implicitHeight: 34
-                                    height: 34
+                                    Layout.preferredHeight: 34
                                     radius: Math.min(4, theme.radius)
-                                    color: "#101014"
+                                    color: win.surfaceInput
                                     border.width: fieldNameInput.activeFocus ? 2 : 1
-                                    border.color: fieldNameInput.activeFocus ? theme.accent : "#34343e"
+                                    border.color: fieldNameInput.activeFocus ? theme.accent : win.borderDefault
 
                                     TextInput {
                                         id: fieldNameInput
@@ -2365,7 +2394,7 @@ ApplicationWindow {
                                         anchors.leftMargin: 8
                                         anchors.rightMargin: 8
                                         verticalAlignment: TextInput.AlignVCenter
-                                        color: "white"
+                                        color: win.textPrimary
                                         font.pixelSize: 13
                                         selectByMouse: true
                                         text: win.fieldFormName
@@ -2378,7 +2407,7 @@ ApplicationWindow {
                                             verticalAlignment: Text.AlignVCenter
                                             visible: fieldNameInput.text === "" && !fieldNameInput.activeFocus
                                             text: qsTr("Attribute name")
-                                            color: "#6a6a74"
+                                            color: win.textSubtle
                                             font.pixelSize: 12
                                         }
                                     }
@@ -2388,11 +2417,11 @@ ApplicationWindow {
                                 Rectangle {
                                     Layout.fillWidth: true
                                     implicitHeight: 34
-                                    height: 34
+                                    Layout.preferredHeight: 34
                                     radius: Math.min(4, theme.radius)
-                                    color: "#101014"
+                                    color: win.surfaceInput
                                     border.width: fieldItemsInput.activeFocus ? 2 : 1
-                                    border.color: fieldItemsInput.activeFocus ? theme.accent : "#34343e"
+                                    border.color: fieldItemsInput.activeFocus ? theme.accent : win.borderDefault
 
                                     TextInput {
                                         id: fieldItemsInput
@@ -2401,7 +2430,7 @@ ApplicationWindow {
                                         anchors.leftMargin: 8
                                         anchors.rightMargin: 8
                                         verticalAlignment: TextInput.AlignVCenter
-                                        color: "white"
+                                        color: win.textPrimary
                                         font.pixelSize: 13
                                         selectByMouse: true
                                         text: win.fieldFormItems
@@ -2424,7 +2453,7 @@ ApplicationWindow {
                                                     return qsTr("Formula: [Qty] * [Unit Price]")
                                                 return qsTr("Optional parameters")
                                             }
-                                            color: "#6a6a74"
+                                            color: win.textSubtle
                                             font.pixelSize: 12
                                         }
                                     }
@@ -2443,7 +2472,7 @@ ApplicationWindow {
 
                                     Label {
                                         text: qsTr("Source table:")
-                                        color: "#9a9aa4"
+                                        color: win.textMuted
                                         font.pixelSize: 12
                                     }
 
@@ -2460,15 +2489,15 @@ ApplicationWindow {
                                                 width: relTblLbl.implicitWidth + 14
                                                 radius: Math.min(4, theme.radius)
                                                 readonly property bool active: win.relationTargetTable.toLowerCase() === String(modelData.name).toLowerCase()
-                                                color: active ? theme.accent : "#22222a"
+                                                color: active ? theme.accent : win.surfaceButton
                                                 border.width: 1
-                                                border.color: active ? theme.accent : "#34343e"
+                                                border.color: active ? theme.accent : win.borderDefault
 
                                                 Label {
                                                     id: relTblLbl
                                                     anchors.centerIn: parent
                                                     text: modelData.name
-                                                    color: parent.active ? theme.accentForeground : "#d4d4dc"
+                                                    color: parent.active ? theme.accentForeground : win.textSecondary
                                                     font.pixelSize: 11
                                                     font.weight: parent.active ? Font.DemiBold : Font.Normal
                                                 }
@@ -2486,7 +2515,7 @@ ApplicationWindow {
 
                                     Label {
                                         text: qsTr("Display attribute:")
-                                        color: "#9a9aa4"
+                                        color: win.textMuted
                                         font.pixelSize: 12
                                     }
 
@@ -2503,15 +2532,15 @@ ApplicationWindow {
                                                 width: relFldLbl.implicitWidth + 14
                                                 radius: Math.min(4, theme.radius)
                                                 readonly property bool active: win.relationTargetField.toLowerCase() === modelData.toLowerCase()
-                                                color: active ? "#2d2d38" : "#1c1c22"
+                                                color: active ? win.surfaceSelected : win.surfaceCard
                                                 border.width: 1
-                                                border.color: active ? theme.accent : "#32323c"
+                                                border.color: active ? theme.accent : win.borderDefault
 
                                                 Label {
                                                     id: relFldLbl
                                                     anchors.centerIn: parent
                                                     text: modelData
-                                                    color: parent.active ? theme.accent : "#b8b8c2"
+                                                    color: parent.active ? theme.accent : win.textSecondary
                                                     font.pixelSize: 11
                                                     font.weight: parent.active ? Font.DemiBold : Font.Normal
                                                 }
@@ -2537,11 +2566,10 @@ ApplicationWindow {
                                     spacing: 6
                                     Rectangle {
                                         implicitWidth: 18; implicitHeight: 18
-                                        width: 18; height: 18
                                         radius: Math.min(4, theme.radius)
-                                        color: win.fieldFormObligatoire ? theme.accent : "#18181d"
+                                        color: win.fieldFormObligatoire ? theme.accent : win.surfaceCard
                                         border.width: 1
-                                        border.color: win.fieldFormObligatoire ? theme.accent : "#44444f"
+                                        border.color: win.fieldFormObligatoire ? theme.accent : win.borderStrong
                                         Label {
                                             anchors.centerIn: parent
                                             visible: win.fieldFormObligatoire
@@ -2553,7 +2581,7 @@ ApplicationWindow {
                                         HoverHandler { cursorShape: Qt.PointingHandCursor }
                                         TapHandler { onTapped: win.fieldFormObligatoire = !win.fieldFormObligatoire }
                                     }
-                                    Label { text: qsTr("Required"); color: "#d4d4dc"; font.pixelSize: 12 }
+                                    Label { text: qsTr("Required"); color: win.textSecondary; font.pixelSize: 12 }
                                 }
 
                                 // Filter toggle
@@ -2561,11 +2589,10 @@ ApplicationWindow {
                                     spacing: 6
                                     Rectangle {
                                         implicitWidth: 18; implicitHeight: 18
-                                        width: 18; height: 18
                                         radius: Math.min(4, theme.radius)
-                                        color: win.fieldFormFiltre ? theme.accent : "#18181d"
+                                        color: win.fieldFormFiltre ? theme.accent : win.surfaceCard
                                         border.width: 1
-                                        border.color: win.fieldFormFiltre ? theme.accent : "#44444f"
+                                        border.color: win.fieldFormFiltre ? theme.accent : win.borderStrong
                                         Label {
                                             anchors.centerIn: parent
                                             visible: win.fieldFormFiltre
@@ -2577,7 +2604,7 @@ ApplicationWindow {
                                         HoverHandler { cursorShape: Qt.PointingHandCursor }
                                         TapHandler { onTapped: win.fieldFormFiltre = !win.fieldFormFiltre }
                                     }
-                                    Label { text: qsTr("Quick filter"); color: "#d4d4dc"; font.pixelSize: 12 }
+                                    Label { text: qsTr("Quick filter"); color: win.textSecondary; font.pixelSize: 12 }
                                 }
 
                                 // Footer Operation (None / Sum / Average)
@@ -2586,7 +2613,7 @@ ApplicationWindow {
                                         || win.fieldFormDatatype === "Formula" || win.fieldFormDatatype === "Stars"
                                     spacing: 6
 
-                                    Label { text: qsTr("Footer:"); color: "#9a9aa4"; font.pixelSize: 12 }
+                                    Label { text: qsTr("Footer:"); color: win.textMuted; font.pixelSize: 12 }
 
                                     Repeater {
                                         model: [
@@ -2603,15 +2630,15 @@ ApplicationWindow {
                                             width: opChipLbl.implicitWidth + 14
                                             radius: Math.min(4, theme.radius)
                                             readonly property bool selected: win.fieldFormOperation === modelData.code
-                                            color: selected ? "#2d2d38" : "#1c1c22"
+                                            color: selected ? win.surfaceSelected : win.surfaceCard
                                             border.width: 1
-                                            border.color: selected ? theme.accent : "#32323c"
+                                            border.color: selected ? theme.accent : win.borderDefault
 
                                             Label {
                                                 id: opChipLbl
                                                 anchors.centerIn: parent
                                                 text: modelData.label
-                                                color: parent.selected ? theme.accent : "#b8b8c2"
+                                                color: parent.selected ? theme.accent : win.textSecondary
                                                 font.pixelSize: 11
                                             }
                                             HoverHandler { cursorShape: Qt.PointingHandCursor }
@@ -2646,7 +2673,7 @@ ApplicationWindow {
             objectName: "recordModalOverlay"
             visible: win.recordDialogVisible
             anchors.fill: parent
-            color: "#cc000000"
+            color: win.scrimColor
 
             MouseArea {
                 anchors.fill: parent
@@ -2673,7 +2700,7 @@ ApplicationWindow {
                         text: win.editingRecordIndex > 0
                             ? qsTr("Edit record #%1 — %2").arg(win.editingRecordIndex).arg(backend.currentTableName)
                             : qsTr("New record — %1").arg(backend.currentTableName)
-                        color: "white"
+                        color: win.textPrimary
                         font.pixelSize: 17
                         font.weight: Font.DemiBold
                         elide: Text.ElideRight
@@ -2723,13 +2750,13 @@ ApplicationWindow {
                                         spacing: 6
                                         Label {
                                             text: fieldDelegate.modelData.name + (fieldDelegate.modelData.obligatoire ? " *" : "")
-                                            color: "#dcdce4"
+                                            color: win.textSecondary
                                             font.pixelSize: 12
                                             font.weight: Font.DemiBold
                                         }
                                         Label {
                                             text: "(" + win.datatypeLabel(fieldDelegate.modelData.datatype) + ")"
-                                            color: "#74747e"
+                                            color: win.textSubtle
                                             font.pixelSize: 11
                                         }
                                     }
@@ -2751,15 +2778,15 @@ ApplicationWindow {
                                                 width: ynChoiceLbl.implicitWidth + 24
                                                 radius: Math.min(4, theme.radius)
                                                 readonly property bool active: fieldDelegate.currentValue === modelData.val
-                                                color: active ? theme.accent : "#18181f"
+                                                color: active ? theme.accent : win.surfaceCard
                                                 border.width: 1
-                                                border.color: active ? theme.accent : "#34343e"
+                                                border.color: active ? theme.accent : win.borderDefault
 
                                                 Label {
                                                     id: ynChoiceLbl
                                                     anchors.centerIn: parent
                                                     text: modelData.label
-                                                    color: parent.active ? theme.accentForeground : "#d0d0d8"
+                                                    color: parent.active ? theme.accentForeground : win.textSecondary
                                                     font.pixelSize: 12
                                                     font.weight: parent.active ? Font.DemiBold : Font.Normal
                                                 }
@@ -2783,15 +2810,15 @@ ApplicationWindow {
                                             width: noneRelLbl.implicitWidth + 18
                                             radius: Math.min(4, theme.radius)
                                             readonly property bool active: fieldDelegate.currentValue === ""
-                                            color: active ? theme.accent : "#18181f"
+                                            color: active ? theme.accent : win.surfaceCard
                                             border.width: 1
-                                            border.color: active ? theme.accent : "#34343e"
+                                            border.color: active ? theme.accent : win.borderDefault
 
                                             Label {
                                                 id: noneRelLbl
                                                 anchors.centerIn: parent
                                                 text: qsTr("None")
-                                                color: parent.active ? theme.accentForeground : "#a0a0aa"
+                                                color: parent.active ? theme.accentForeground : win.textMuted
                                                 font.pixelSize: 12
                                                 font.weight: parent.active ? Font.DemiBold : Font.Normal
                                             }
@@ -2808,15 +2835,15 @@ ApplicationWindow {
                                                 width: choiceChipLbl.implicitWidth + 18
                                                 radius: Math.min(4, theme.radius)
                                                 readonly property bool active: fieldDelegate.currentValue === modelData
-                                                color: active ? theme.accent : "#18181f"
+                                                color: active ? theme.accent : win.surfaceCard
                                                 border.width: 1
-                                                border.color: active ? theme.accent : "#34343e"
+                                                border.color: active ? theme.accent : win.borderDefault
 
                                                 Label {
                                                     id: choiceChipLbl
                                                     anchors.centerIn: parent
                                                     text: modelData
-                                                    color: parent.active ? theme.accentForeground : "#d4d4dc"
+                                                    color: parent.active ? theme.accentForeground : win.textSecondary
                                                     font.pixelSize: 12
                                                     font.weight: parent.active ? Font.DemiBold : Font.Normal
                                                 }
@@ -2828,7 +2855,7 @@ ApplicationWindow {
                                         Label {
                                             visible: fieldDelegate.modelData.datatype === "Relation" && (fieldDelegate.modelData.choices || []).length === 0
                                             text: qsTr("No records found in related table (%1)").arg(fieldDelegate.modelData.items)
-                                            color: "#8a8a94"
+                                            color: win.textMuted
                                             font.pixelSize: 12
                                         }
                                     }
@@ -2846,14 +2873,14 @@ ApplicationWindow {
                                                 radius: Math.min(4, theme.radius)
                                                 readonly property int starNum: index + 1
                                                 readonly property bool filled: Number(fieldDelegate.currentValue || 0) >= starNum
-                                                color: filled ? "#2b2512" : "#18181f"
+                                                color: filled ? win.starBg : win.surfaceCard
                                                 border.width: 1
-                                                border.color: filled ? "#fbbf24" : "#34343e"
+                                                border.color: filled ? win.starColor : win.borderDefault
 
                                                 Label {
                                                     anchors.centerIn: parent
                                                     text: parent.filled ? "★" : "☆"
-                                                    color: parent.filled ? "#fbbf24" : "#7c7c86"
+                                                    color: parent.filled ? win.starColor : win.textMuted
                                                     font.pixelSize: 15
                                                 }
                                                 HoverHandler { cursorShape: Qt.PointingHandCursor }
@@ -2866,11 +2893,11 @@ ApplicationWindow {
                                     Rectangle {
                                         visible: fieldDelegate.modelData.datatype === "Formula"
                                         Layout.fillWidth: true
-                                        height: 34
+                                        Layout.preferredHeight: 34
                                         radius: Math.min(4, theme.radius)
-                                        color: "#15151a"
+                                        color: win.surfaceCard
                                         border.width: 1
-                                        border.color: "#2c2c34"
+                                        border.color: win.surfaceButtonHover
 
                                         Label {
                                             anchors.fill: parent
@@ -2892,9 +2919,9 @@ ApplicationWindow {
                                         implicitHeight: 84
                                         Layout.preferredHeight: 84
                                         radius: Math.min(4, theme.radius)
-                                        color: imgDropArea.containsDrag ? "#1c202c" : "#141419"
+                                        color: imgDropArea.containsDrag ? win.dropHighlight : win.surfaceInput
                                         border.width: imgDropArea.containsDrag ? 2 : 1
-                                        border.color: imgDropArea.containsDrag ? theme.accent : "#2e2e36"
+                                        border.color: imgDropArea.containsDrag ? theme.accent : win.borderDefault
 
                                         readonly property var info: visible && fieldDelegate.currentValue !== ""
                                             ? backend.blobInfo(fieldDelegate.currentValue)
@@ -2913,7 +2940,7 @@ ApplicationWindow {
                                             }
                                             onDropped: (drop) => {
                                                 if (drop.hasUrls && drop.urls.length > 0) {
-                                                    var ref = backend.importImageUrl(drop.urls[0])
+                                                    let ref = backend.importImageUrl(drop.urls[0])
                                                     if (ref !== "") {
                                                         win.setRecordFieldValue(fieldDelegate.fieldId, ref)
                                                         drop.accept(Qt.CopyAction)
@@ -2934,9 +2961,9 @@ ApplicationWindow {
                                                 implicitWidth: 64
                                                 implicitHeight: 64
                                                 radius: Math.min(4, theme.radius)
-                                                color: "#101014"
+                                                color: win.surfaceInput
                                                 border.width: 1
-                                                border.color: formThumbHover.hovered ? theme.accent : "#34343e"
+                                                border.color: formThumbHover.hovered ? theme.accent : win.borderDefault
                                                 clip: true
 
                                                 Image {
@@ -2956,7 +2983,7 @@ ApplicationWindow {
                                                     visible: imageFieldBox.imgUrl === ""
                                                     anchors.centerIn: parent
                                                     text: qsTr("None")
-                                                    color: "#62626c"
+                                                    color: win.textSubtle
                                                     font.pixelSize: 11
                                                 }
 
@@ -2987,7 +3014,7 @@ ApplicationWindow {
                                                           + (imageFieldBox.imgW > 0 && imageFieldBox.imgH > 0
                                                              ? (" · " + imageFieldBox.imgW + "×" + imageFieldBox.imgH) : "")
                                                         : qsTr("Drop an image here or choose a file")
-                                                    color: imageFieldBox.imgUrl !== "" ? "#dcdce4" : "#7a7a84"
+                                                    color: imageFieldBox.imgUrl !== "" ? win.textSecondary : win.textMuted
                                                     font.pixelSize: 12
                                                 }
 
@@ -2998,18 +3025,18 @@ ApplicationWindow {
                                                         objectName: "recordImagePickBtn_" + fieldDelegate.index
                                                         implicitHeight: 28
                                                         implicitWidth: pickImgLbl.implicitWidth + 18
-                                                        height: 28
-                                                        width: pickImgLbl.implicitWidth + 18
+                                                        Layout.preferredHeight: 28
+                                                        Layout.preferredWidth: pickImgLbl.implicitWidth + 18
                                                         radius: Math.min(4, theme.radius)
-                                                        color: pickImgHover.hovered ? "#2c2c36" : "#202028"
+                                                        color: pickImgHover.hovered ? win.surfaceButtonHover : win.surfaceButton
                                                         border.width: 1
-                                                        border.color: pickImgHover.hovered ? theme.accent : "#383844"
+                                                        border.color: pickImgHover.hovered ? theme.accent : win.borderStrong
 
                                                         Label {
                                                             id: pickImgLbl
                                                             anchors.centerIn: parent
                                                             text: imageFieldBox.imgUrl !== "" ? qsTr("Replace…") : qsTr("Choose image…")
-                                                            color: "#e8e8ee"
+                                                            color: win.textPrimary
                                                             font.pixelSize: 12
                                                         }
                                                         HoverHandler { id: pickImgHover; cursorShape: Qt.PointingHandCursor }
@@ -3020,18 +3047,18 @@ ApplicationWindow {
                                                         visible: imageFieldBox.imgUrl !== ""
                                                         implicitHeight: 28
                                                         implicitWidth: prevImgLbl.implicitWidth + 18
-                                                        height: 28
-                                                        width: prevImgLbl.implicitWidth + 18
+                                                        Layout.preferredHeight: 28
+                                                        Layout.preferredWidth: prevImgLbl.implicitWidth + 18
                                                         radius: Math.min(4, theme.radius)
-                                                        color: prevImgHover.hovered ? "#2c2c36" : "#1c1c22"
+                                                        color: prevImgHover.hovered ? win.surfaceButtonHover : win.surfaceCard
                                                         border.width: 1
-                                                        border.color: "#32323c"
+                                                        border.color: win.borderDefault
 
                                                         Label {
                                                             id: prevImgLbl
                                                             anchors.centerIn: parent
                                                             text: qsTr("Preview")
-                                                            color: "#d4d4dc"
+                                                            color: win.textSecondary
                                                             font.pixelSize: 12
                                                         }
                                                         HoverHandler { id: prevImgHover; cursorShape: Qt.PointingHandCursor }
@@ -3044,18 +3071,18 @@ ApplicationWindow {
                                                         visible: imageFieldBox.imgUrl !== ""
                                                         implicitHeight: 28
                                                         implicitWidth: clrImgLbl.implicitWidth + 16
-                                                        height: 28
-                                                        width: clrImgLbl.implicitWidth + 16
+                                                        Layout.preferredHeight: 28
+                                                        Layout.preferredWidth: clrImgLbl.implicitWidth + 16
                                                         radius: Math.min(4, theme.radius)
-                                                        color: clrImgHover.hovered ? "#3f181c" : "#1c1c22"
+                                                        color: clrImgHover.hovered ? win.dangerBgHover : win.surfaceCard
                                                         border.width: 1
-                                                        border.color: clrImgHover.hovered ? "#dc2626" : "#32323c"
+                                                        border.color: clrImgHover.hovered ? win.dangerBorder : win.borderDefault
 
                                                         Label {
                                                             id: clrImgLbl
                                                             anchors.centerIn: parent
                                                             text: qsTr("Clear")
-                                                            color: clrImgHover.hovered ? "#fca5a5" : "#a0a0aa"
+                                                            color: clrImgHover.hovered ? win.dangerText : win.textMuted
                                                             font.pixelSize: 12
                                                         }
                                                         HoverHandler { id: clrImgHover; cursorShape: Qt.PointingHandCursor }
@@ -3075,9 +3102,9 @@ ApplicationWindow {
                                         implicitHeight: 84
                                         Layout.preferredHeight: 84
                                         radius: Math.min(4, theme.radius)
-                                        color: fileFieldDropArea.containsDrag ? "#1c202c" : "#141419"
+                                        color: fileFieldDropArea.containsDrag ? win.dropHighlight : win.surfaceInput
                                         border.width: fileFieldDropArea.containsDrag ? 2 : 1
-                                        border.color: fileFieldDropArea.containsDrag ? theme.accent : "#2e2e36"
+                                        border.color: fileFieldDropArea.containsDrag ? theme.accent : win.borderDefault
 
                                         readonly property var info: visible && fieldDelegate.currentValue !== ""
                                             ? backend.blobInfo(fieldDelegate.currentValue)
@@ -3096,7 +3123,7 @@ ApplicationWindow {
                                             }
                                             onDropped: (drop) => {
                                                 if (drop.hasUrls && drop.urls.length > 0) {
-                                                    var ref = backend.importAttachmentUrl(drop.urls[0])
+                                                    let ref = backend.importAttachmentUrl(drop.urls[0])
                                                     if (ref !== "") {
                                                         win.setRecordFieldValue(fieldDelegate.fieldId, ref)
                                                         drop.accept(Qt.CopyAction)
@@ -3117,14 +3144,14 @@ ApplicationWindow {
                                                 implicitWidth: 56
                                                 implicitHeight: 56
                                                 radius: Math.min(4, theme.radius)
-                                                color: fileFieldBox.hasFile ? win.fileBadgeColor(fileFieldBox.fileExt) : "#101014"
+                                                color: fileFieldBox.hasFile ? win.fileBadgeColor(fileFieldBox.fileExt) : win.surfaceInput
                                                 border.width: 1
-                                                border.color: formFileBadgeHover.hovered ? theme.accent : "#34343e"
+                                                border.color: formFileBadgeHover.hovered ? theme.accent : win.borderDefault
 
                                                 Label {
                                                     anchors.centerIn: parent
                                                     text: fileFieldBox.hasFile ? fileFieldBox.fileExt : qsTr("None")
-                                                    color: fileFieldBox.hasFile ? "white" : "#62626c"
+                                                    color: fileFieldBox.hasFile ? "white" : win.textSubtle
                                                     font.pixelSize: fileFieldBox.hasFile ? 12 : 11
                                                     font.weight: fileFieldBox.hasFile ? Font.Bold : Font.Normal
                                                     font.family: fileFieldBox.hasFile ? "monospace" : ""
@@ -3155,7 +3182,7 @@ ApplicationWindow {
                                                         ? (fileFieldBox.fileName !== "" ? fileFieldBox.fileName : qsTr("Attached file"))
                                                           + (fileFieldBox.fileSizeLabel !== "" ? (" · " + fileFieldBox.fileSizeLabel) : "")
                                                         : qsTr("Drop any file here or choose a file")
-                                                    color: fileFieldBox.hasFile ? "#dcdce4" : "#7a7a84"
+                                                    color: fileFieldBox.hasFile ? win.textSecondary : win.textMuted
                                                     font.pixelSize: 12
                                                 }
 
@@ -3166,18 +3193,18 @@ ApplicationWindow {
                                                         objectName: "recordFilePickBtn_" + fieldDelegate.index
                                                         implicitHeight: 28
                                                         implicitWidth: pickFileLbl.implicitWidth + 18
-                                                        height: 28
-                                                        width: pickFileLbl.implicitWidth + 18
+                                                        Layout.preferredHeight: 28
+                                                        Layout.preferredWidth: pickFileLbl.implicitWidth + 18
                                                         radius: Math.min(4, theme.radius)
-                                                        color: pickFileHover.hovered ? "#2c2c36" : "#202028"
+                                                        color: pickFileHover.hovered ? win.surfaceButtonHover : win.surfaceButton
                                                         border.width: 1
-                                                        border.color: pickFileHover.hovered ? theme.accent : "#383844"
+                                                        border.color: pickFileHover.hovered ? theme.accent : win.borderStrong
 
                                                         Label {
                                                             id: pickFileLbl
                                                             anchors.centerIn: parent
                                                             text: fileFieldBox.hasFile ? qsTr("Replace…") : qsTr("Choose file…")
-                                                            color: "#e8e8ee"
+                                                            color: win.textPrimary
                                                             font.pixelSize: 12
                                                         }
                                                         HoverHandler { id: pickFileHover; cursorShape: Qt.PointingHandCursor }
@@ -3188,18 +3215,18 @@ ApplicationWindow {
                                                         visible: fileFieldBox.hasFile
                                                         implicitHeight: 28
                                                         implicitWidth: openFileLbl.implicitWidth + 18
-                                                        height: 28
-                                                        width: openFileLbl.implicitWidth + 18
+                                                        Layout.preferredHeight: 28
+                                                        Layout.preferredWidth: openFileLbl.implicitWidth + 18
                                                         radius: Math.min(4, theme.radius)
-                                                        color: openFileHover.hovered ? "#2c2c36" : "#1c1c22"
+                                                        color: openFileHover.hovered ? win.surfaceButtonHover : win.surfaceCard
                                                         border.width: 1
-                                                        border.color: "#32323c"
+                                                        border.color: win.borderDefault
 
                                                         Label {
                                                             id: openFileLbl
                                                             anchors.centerIn: parent
                                                             text: qsTr("Open")
-                                                            color: "#d4d4dc"
+                                                            color: win.textSecondary
                                                             font.pixelSize: 12
                                                         }
                                                         HoverHandler { id: openFileHover; cursorShape: Qt.PointingHandCursor }
@@ -3210,18 +3237,18 @@ ApplicationWindow {
                                                         visible: fileFieldBox.hasFile
                                                         implicitHeight: 28
                                                         implicitWidth: saveFileLbl.implicitWidth + 18
-                                                        height: 28
-                                                        width: saveFileLbl.implicitWidth + 18
+                                                        Layout.preferredHeight: 28
+                                                        Layout.preferredWidth: saveFileLbl.implicitWidth + 18
                                                         radius: Math.min(4, theme.radius)
-                                                        color: saveFileHover.hovered ? "#2c2c36" : "#1c1c22"
+                                                        color: saveFileHover.hovered ? win.surfaceButtonHover : win.surfaceCard
                                                         border.width: 1
-                                                        border.color: "#32323c"
+                                                        border.color: win.borderDefault
 
                                                         Label {
                                                             id: saveFileLbl
                                                             anchors.centerIn: parent
                                                             text: qsTr("Save as…")
-                                                            color: "#d4d4dc"
+                                                            color: win.textSecondary
                                                             font.pixelSize: 12
                                                         }
                                                         HoverHandler { id: saveFileHover; cursorShape: Qt.PointingHandCursor }
@@ -3232,18 +3259,18 @@ ApplicationWindow {
                                                         visible: fileFieldBox.hasFile
                                                         implicitHeight: 28
                                                         implicitWidth: clrFileLbl.implicitWidth + 16
-                                                        height: 28
-                                                        width: clrFileLbl.implicitWidth + 16
+                                                        Layout.preferredHeight: 28
+                                                        Layout.preferredWidth: clrFileLbl.implicitWidth + 16
                                                         radius: Math.min(4, theme.radius)
-                                                        color: clrFileHover.hovered ? "#3f181c" : "#1c1c22"
+                                                        color: clrFileHover.hovered ? win.dangerBgHover : win.surfaceCard
                                                         border.width: 1
-                                                        border.color: clrFileHover.hovered ? "#dc2626" : "#32323c"
+                                                        border.color: clrFileHover.hovered ? win.dangerBorder : win.borderDefault
 
                                                         Label {
                                                             id: clrFileLbl
                                                             anchors.centerIn: parent
                                                             text: qsTr("Clear")
-                                                            color: clrFileHover.hovered ? "#fca5a5" : "#a0a0aa"
+                                                            color: clrFileHover.hovered ? win.dangerText : win.textMuted
                                                             font.pixelSize: 12
                                                         }
                                                         HoverHandler { id: clrFileHover; cursorShape: Qt.PointingHandCursor }
@@ -3262,11 +3289,11 @@ ApplicationWindow {
                                             && fieldDelegate.modelData.datatype !== "Stars" && fieldDelegate.modelData.datatype !== "Formula"
                                             && fieldDelegate.modelData.datatype !== "Image" && fieldDelegate.modelData.datatype !== "File"
                                         Layout.fillWidth: true
-                                        height: 36
+                                        Layout.preferredHeight: 36
                                         radius: Math.min(4, theme.radius)
-                                        color: "#101014"
+                                        color: win.surfaceInput
                                         border.width: valTextInput.activeFocus ? 2 : 1
-                                        border.color: valTextInput.activeFocus ? theme.accent : "#34343e"
+                                        border.color: valTextInput.activeFocus ? theme.accent : win.borderDefault
 
                                         TextInput {
                                             id: valTextInput
@@ -3275,7 +3302,7 @@ ApplicationWindow {
                                             anchors.leftMargin: 10
                                             anchors.rightMargin: 10
                                             verticalAlignment: TextInput.AlignVCenter
-                                            color: "white"
+                                            color: win.textPrimary
                                             font.pixelSize: 13
                                             selectByMouse: true
                                             Component.onCompleted: text = fieldDelegate.currentValue
@@ -3298,7 +3325,7 @@ ApplicationWindow {
                                                 verticalAlignment: Text.AlignVCenter
                                                 visible: valTextInput.text === "" && !valTextInput.activeFocus
                                                 text: fieldDelegate.modelData.datatype === "Date" ? "YYYY-MM-DD" : fieldDelegate.modelData.name
-                                                color: "#62626c"
+                                                color: win.textSubtle
                                                 font.pixelSize: 12
                                             }
                                         }
@@ -3405,7 +3432,7 @@ ApplicationWindow {
             objectName: "imagePreviewOverlay"
             visible: win.imagePreviewVisible
             anchors.fill: parent
-            color: "#cc09090c"
+            color: win.scrimColor
             z: 100
 
             // Absorb all pointer events on the backdrop so clicks never pass through to underlying controls.
@@ -3447,7 +3474,7 @@ ApplicationWindow {
                         Label {
                             Layout.fillWidth: true
                             text: win.imagePreviewTitle
-                            color: "white"
+                            color: win.textPrimary
                             font.pixelSize: 14
                             font.weight: Font.DemiBold
                             elide: Text.ElideRight
@@ -3456,31 +3483,30 @@ ApplicationWindow {
                         Label {
                             visible: win.imagePreviewMeta !== ""
                             text: win.imagePreviewMeta
-                            color: "#9a9aa4"
+                            color: win.textMuted
                             font.pixelSize: 12
                             font.family: "monospace"
                         }
 
                         Rectangle {
-                            width: 1
-                            height: 18
-                            color: "#32323c"
+                            Layout.preferredWidth: 1
+                            Layout.preferredHeight: 18
+                            color: win.borderDefault
                         }
 
                         // Zoom Out (-)
                         Rectangle {
                             implicitWidth: 28; implicitHeight: 28
-                            width: 28; height: 28
                             radius: Math.min(4, theme.radius)
-                            color: zoomOutMouse.containsMouse ? "#2c2c36" : "#202028"
+                            color: zoomOutMouse.containsMouse ? win.surfaceButtonHover : win.surfaceButton
                             border.width: 1
-                            border.color: "#34343e"
+                            border.color: win.borderDefault
                             opacity: win.imagePreviewZoom > 1.0 ? 1.0 : 0.45
 
                             Label {
                                 anchors.centerIn: parent
                                 text: "−"
-                                color: "white"
+                                color: win.textPrimary
                                 font.pixelSize: 14
                             }
                             MouseArea {
@@ -3499,18 +3525,18 @@ ApplicationWindow {
                         Rectangle {
                             implicitWidth: zoomPctLbl.implicitWidth + 16
                             implicitHeight: 28
-                            width: zoomPctLbl.implicitWidth + 16
-                            height: 28
+                            Layout.preferredWidth: zoomPctLbl.implicitWidth + 16
+                            Layout.preferredHeight: 28
                             radius: Math.min(4, theme.radius)
-                            color: zoomResetMouse.containsMouse ? "#2c2c36" : "#202028"
+                            color: zoomResetMouse.containsMouse ? win.surfaceButtonHover : win.surfaceButton
                             border.width: 1
-                            border.color: "#34343e"
+                            border.color: win.borderDefault
 
                             Label {
                                 id: zoomPctLbl
                                 anchors.centerIn: parent
                                 text: Math.round(win.imagePreviewZoom * 100) + "%"
-                                color: "#dcdce4"
+                                color: win.textSecondary
                                 font.pixelSize: 12
                                 font.family: "monospace"
                             }
@@ -3529,17 +3555,16 @@ ApplicationWindow {
                         // Zoom In (+)
                         Rectangle {
                             implicitWidth: 28; implicitHeight: 28
-                            width: 28; height: 28
                             radius: Math.min(4, theme.radius)
-                            color: zoomInMouse.containsMouse ? "#2c2c36" : "#202028"
+                            color: zoomInMouse.containsMouse ? win.surfaceButtonHover : win.surfaceButton
                             border.width: 1
-                            border.color: "#34343e"
+                            border.color: win.borderDefault
                             opacity: win.imagePreviewZoom < 4.0 ? 1.0 : 0.45
 
                             Label {
                                 anchors.centerIn: parent
                                 text: "+"
-                                color: "white"
+                                color: win.textPrimary
                                 font.pixelSize: 14
                             }
                             MouseArea {
@@ -3558,16 +3583,15 @@ ApplicationWindow {
                         Rectangle {
                             objectName: "imagePreviewCloseBtn"
                             implicitWidth: 28; implicitHeight: 28
-                            width: 28; height: 28
                             radius: Math.min(4, theme.radius)
-                            color: closePrevMouse.containsMouse ? "#3f181c" : "#202028"
+                            color: closePrevMouse.containsMouse ? win.dangerBgHover : win.surfaceButton
                             border.width: 1
-                            border.color: closePrevMouse.containsMouse ? "#dc2626" : "#34343e"
+                            border.color: closePrevMouse.containsMouse ? win.dangerBorder : win.borderDefault
 
                             Label {
                                 anchors.centerIn: parent
                                 text: "×"
-                                color: closePrevMouse.containsMouse ? "#fca5a5" : "#d4d4dc"
+                                color: closePrevMouse.containsMouse ? win.dangerText : win.textSecondary
                                 font.pixelSize: 16
                             }
                             MouseArea {
@@ -3588,9 +3612,9 @@ ApplicationWindow {
                         Layout.fillWidth: true
                         Layout.fillHeight: true
                         radius: Math.min(4, theme.radius)
-                        color: "#0c0c10"
+                        color: win.surfaceInput
                         border.width: 1
-                        border.color: "#24242d"
+                        border.color: win.borderSubtle
                         clip: true
 
                         Flickable {
@@ -3654,7 +3678,7 @@ ApplicationWindow {
                     Label {
                         Layout.alignment: Qt.AlignHCenter
                         text: qsTr("Click image to zoom · Scroll to adjust · Esc to close")
-                        color: "#8a8a94"
+                        color: win.textMuted
                         font.pixelSize: 11
                     }
                 }
@@ -3665,7 +3689,7 @@ ApplicationWindow {
         Rectangle {
             visible: win.sampleDialogVisible
             anchors.fill: parent
-            color: "#b8000000"
+            color: win.scrimColor
 
             MouseArea {
                 anchors.fill: parent
@@ -3706,7 +3730,7 @@ ApplicationWindow {
                             Label {
                                 Layout.fillWidth: true
                                 text: qsTr("Choose a sample table")
-                                color: "white"
+                                color: win.textPrimary
                                 font.pixelSize: 17
                                 font.weight: Font.DemiBold
                                 elide: Text.ElideRight
@@ -3714,7 +3738,7 @@ ApplicationWindow {
                             Label {
                                 Layout.fillWidth: true
                                 text: qsTr("Pick a ready-made collection with typed fields, filters, formulas, and totals.")
-                                color: "#9a9aa4"
+                                color: win.textMuted
                                 font.pixelSize: 12
                                 wrapMode: Text.WordWrap
                             }
@@ -3755,7 +3779,7 @@ ApplicationWindow {
                                         meta: qsTr("25 items · Tech gear, photos & formulas"),
                                         preview: "qrc:/samples/thinkpad-x1.jpg",
                                         accent: "#facc15",
-                                        bg: "#101014"
+                                        bg: ""
                                     },
                                     {
                                         key: "flowers",
@@ -3763,7 +3787,7 @@ ApplicationWindow {
                                         meta: qsTr("12 items · Florist catalog, seasons & fragrance"),
                                         preview: "qrc:/samples/flower-rose.jpg",
                                         accent: "#f43f5e",
-                                        bg: "#101014"
+                                        bg: ""
                                     },
                                     {
                                         key: "cars",
@@ -3771,7 +3795,7 @@ ApplicationWindow {
                                         meta: qsTr("12 items · Showroom, horsepower & pricing"),
                                         preview: "qrc:/samples/car-sports.jpg",
                                         accent: "#38bdf8",
-                                        bg: "#101014"
+                                        bg: ""
                                     },
                                     {
                                         key: "sportswear",
@@ -3779,7 +3803,7 @@ ApplicationWindow {
                                         meta: qsTr("12 items · Athletic gear, stock & totals"),
                                         preview: "qrc:/samples/sport-shoes.jpg",
                                         accent: "#22c55e",
-                                        bg: "#101014"
+                                        bg: ""
                                     },
                                     {
                                         key: "projects",
@@ -3787,7 +3811,7 @@ ApplicationWindow {
                                         meta: qsTr("10 items · Deadlines, budgets & remaining"),
                                         preview: "",
                                         accent: "#60a5fa",
-                                        bg: "#121a2a"
+                                        bg: ""
                                     },
                                     {
                                         key: "tasks",
@@ -3795,7 +3819,7 @@ ApplicationWindow {
                                         meta: qsTr("12 items · Priorities, due dates, tags & done"),
                                         preview: "",
                                         accent: "#4ade80",
-                                        bg: "#102119"
+                                        bg: ""
                                     },
                                     {
                                         key: "customers",
@@ -3803,7 +3827,7 @@ ApplicationWindow {
                                         meta: qsTr("12 items · Contacts, emails, URLs & revenue"),
                                         preview: "",
                                         accent: "#c084fc",
-                                        bg: "#1c1528"
+                                        bg: ""
                                     },
                                     {
                                         key: "bank_balance",
@@ -3811,7 +3835,7 @@ ApplicationWindow {
                                         meta: qsTr("15 items · Income, expenses & net balance"),
                                         preview: "",
                                         accent: "#facc15",
-                                        bg: "#211d11"
+                                        bg: ""
                                     }
                                 ]
 
@@ -3822,9 +3846,9 @@ ApplicationWindow {
                                     implicitHeight: 78
                                     height: 78
                                     radius: Math.min(6, theme.radius)
-                                    color: presetMouse.containsMouse ? "#20202a" : "#15151b"
+                                    color: presetMouse.containsMouse ? win.surfaceHover : win.surfaceCard
                                     border.width: 1
-                                    border.color: presetMouse.containsMouse ? theme.accent : "#2c2c36"
+                                    border.color: presetMouse.containsMouse ? theme.accent : win.surfaceButtonHover
 
                                     RowLayout {
                                         anchors.fill: parent
@@ -3837,9 +3861,9 @@ ApplicationWindow {
                                             implicitWidth: 58
                                             implicitHeight: 58
                                             radius: Math.min(4, theme.radius)
-                                            color: modelData.bg
+                                            color: modelData.preview !== "" ? win.surfaceInput : win.mixColor(win.surfaceCard, modelData.accent, theme.light ? 0.14 : 0.18)
                                             border.width: 1
-                                            border.color: modelData.preview !== "" ? "#2e2e38" : Qt.rgba(Qt.color(modelData.accent).r, Qt.color(modelData.accent).g, Qt.color(modelData.accent).b, 0.35)
+                                            border.color: modelData.preview !== "" ? win.borderDefault : Qt.rgba(Qt.color(modelData.accent).r, Qt.color(modelData.accent).g, Qt.color(modelData.accent).b, 0.35)
                                             clip: true
 
                                             Image {
@@ -3924,7 +3948,7 @@ ApplicationWindow {
                                             Label {
                                                 Layout.fillWidth: true
                                                 text: modelData.title
-                                                color: presetMouse.containsMouse ? theme.accent : "white"
+                                                color: presetMouse.containsMouse ? theme.accent : win.textPrimary
                                                 font.pixelSize: 14
                                                 font.weight: Font.DemiBold
                                                 elide: Text.ElideRight
@@ -3933,7 +3957,7 @@ ApplicationWindow {
                                             Label {
                                                 Layout.fillWidth: true
                                                 text: modelData.meta
-                                                color: "#9a9aa4"
+                                                color: win.textMuted
                                                 font.pixelSize: 11
                                                 wrapMode: Text.WordWrap
                                                 maximumLineCount: 2
@@ -3967,7 +3991,7 @@ ApplicationWindow {
             objectName: "busyOverlay"
             visible: backend.busy
             anchors.fill: parent
-            color: "#9909090c"
+            color: win.scrimLight
             z: 150
 
             MouseArea {
@@ -4001,7 +4025,7 @@ ApplicationWindow {
 
                         Label {
                             text: backend.busyMessage !== "" ? backend.busyMessage : qsTr("Working…")
-                            color: "white"
+                            color: win.textPrimary
                             font.pixelSize: 14
                             font.weight: Font.DemiBold
                         }
@@ -4021,7 +4045,7 @@ ApplicationWindow {
         Rectangle {
             visible: win.helpVisible
             anchors.fill: parent
-            color: "#cc000000"
+            color: win.scrimColor
 
             MouseArea {
                 anchors.fill: parent
@@ -4040,7 +4064,7 @@ ApplicationWindow {
 
                     Label {
                         text: qsTr("Keyboard shortcuts")
-                        color: "white"
+                        color: win.textPrimary
                         font.pixelSize: 16
                         font.weight: Font.DemiBold
                         bottomPadding: 8
@@ -4079,7 +4103,7 @@ ApplicationWindow {
                             }
                             Label {
                                 text: modelData.action
-                                color: "#dcdce4"
+                                color: win.textSecondary
                                 font.pixelSize: 13
                             }
                         }

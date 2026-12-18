@@ -17,14 +17,14 @@ Button {
     Keys.onEnterPressed: clicked()
 
     readonly property string formattedText: {
-        var at = mnemonic.length ? text.toLowerCase().indexOf(mnemonic.toLowerCase()) : -1
+        const at = mnemonic.length ? text.toLowerCase().indexOf(mnemonic.toLowerCase()) : -1
         return at < 0 ? text : text.slice(0, at) + "<u>" + text.charAt(at) + "</u>" + text.slice(at + 1)
     }
 
     contentItem: Label {
         text: control.formattedText
         textFormat: Text.StyledText
-        color: control.primary ? theme.accentForeground : "white"
+        color: control.primary ? theme.accentForeground : theme.foreground
         font.pixelSize: 13
         font.weight: Font.DemiBold
         horizontalAlignment: Text.AlignHCenter
@@ -36,16 +36,17 @@ Button {
         radius: Math.min(4, theme.radius)
         color: control.primary
             ? Qt.darker(theme.accent, control.down ? 1.2 : control.hovered ? 1.08 : 1)
-            : control.down ? "#3c3c40" : control.hovered ? "#35353a" : "#2c2c2f"
+            : theme.light
+                ? Qt.darker(theme.background, control.down ? 1.18 : control.hovered ? 1.12 : 1.06)
+                : Qt.lighter(theme.background, control.down ? 2.4 : control.hovered ? 2.1 : 1.8)
         border.width: control.activeFocus ? 2 : 1
-        border.color: control.activeFocus ? "white"
-            : control.primary ? Qt.darker(theme.accent, 1.15) : "#3a3a3e"
+        border.color: control.activeFocus ? theme.foreground
+            : control.primary ? Qt.darker(theme.accent, 1.15) : theme.colors.selection
     }
     HoverHandler { cursorShape: Qt.PointingHandCursor }
     Shortcut {
         sequences: [control.mnemonic, "Alt+" + control.mnemonic]
         enabled: control.visible && control.mnemonic !== ""
-        context: Qt.ApplicationShortcut
         autoRepeat: false
         onActivated: control.clicked()
     }
