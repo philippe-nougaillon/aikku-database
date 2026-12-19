@@ -17,7 +17,7 @@ A keyboard-first custom SQLite tables and collections manager for Omarchy, inspi
 - **CSV Import & Export**: Import CSV files into a new table (auto-detecting `Text`, `Number`, `Date`, and `Yes / No` columns) or export any table to CSV.
 - **Single SQLite Database**: Stores all tables, fields, values, and embedded image/file blobs in `~/.local/share/aikku-database/aikku-database.sqlite` (or any `.sqlite` file passed on the command line or opened via the XDG desktop portal).
 - **Password Encryption & Auto-Lock**: Optionally encrypt any `.sqlite` database file at rest with `libsodium` (Argon2id key derivation + XChaCha20-Poly1305 authenticated encryption), leaving all tables, records, images, and attachments unreadable without your password. Set, change, or remove a password per database (`P`), lock on demand (`L`), and auto-lock after configurable inactivity (default 5 minutes).
-- **Omarchy Native**: Follows the full Omarchy theme palette (light and dark), Hyprland window rounding via its event socket, and system language live (English, French, Danish).
+- **Omarchy & Cross-Distro Linux Native**: On Omarchy, follows the full Omarchy theme palette (light and dark), Hyprland window rounding via its event socket, and system language live (English, French, Danish). On other Linux desktops (GNOME, KDE Plasma, COSMIC, etc.), automatically follows your system locale and XDG desktop portal light/dark & accent color preferences.
 
 ## Sample Collections
 
@@ -95,6 +95,25 @@ aikku-database skill [install]
 
 ## Build, Test & Install
 
+### Flatpak (Ubuntu, Fedora, Mint, SteamOS & other Linux distros)
+
+Build and install locally with `flatpak-builder` (or download `aikku-database.flatpak` from GitHub Releases):
+
+```bash
+flatpak remote-add --if-not-exists --user flathub https://dl.flathub.org/repo/flathub.flatpakrepo
+flatpak install --user flathub org.kde.Platform//6.10 org.kde.Sdk//6.10
+flatpak-builder --user --install --force-clean build-flatpak flatpak/io.github.philippe_nougaillon.AikkuDatabase.yml
+flatpak run io.github.philippe_nougaillon.AikkuDatabase
+```
+
+If you downloaded a prebuilt `.flatpak` bundle from Releases:
+
+```bash
+flatpak install --user aikku-database.flatpak
+```
+
+### Build from source (Arch / Omarchy, Ubuntu / Debian, Fedora)
+
 Requires Qt 6 (`qt6-base`, `qt6-declarative`, `qt6-svg`), `cmake`, and `libsodium`:
 
 ```bash
@@ -102,6 +121,9 @@ bin/build
 bin/test
 cmake --install build --prefix ~/.local
 ```
+
+- **Ubuntu / Debian**: `sudo apt install build-essential cmake pkg-config libsodium-dev qt6-base-dev qt6-declarative-dev libqt6sql6-sqlite libqt6svg6 qml6-module-qtquick-controls qml6-module-qtquick-layouts`
+- **Fedora**: `sudo dnf install gcc-c++ cmake pkgconf-pkg-config libsodium-devel qt6-qtbase-devel qt6-qtdeclarative-devel qt6-qtsvg-devel qt6-qtwayland`
 
 ## License
 

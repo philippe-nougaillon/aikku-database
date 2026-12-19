@@ -1,6 +1,7 @@
 #pragma once
 
 #include <QColor>
+#include <QDBusVariant>
 #include <QFileSystemWatcher>
 #include <QHash>
 #include <QLocalSocket>
@@ -41,16 +42,29 @@ public:
     };
     static Palette readThemeColors(const QString &path);
 
+    // Applies an XDG desktop portal appearance update (colorScheme: 0=default,
+    // 1=dark, 2=light) when no Omarchy theme is installed. Exposed for tests.
+    void applyPortalAppearance(int colorScheme, const QColor &accentColor = {});
+
 signals:
     void changed();
 
+private slots:
+    void onPortalSettingChanged(const QString &ns, const QString &key, const QDBusVariant &value);
+
 private:
     QColor color(const QString &key) const;
+    const QHash<QString, QColor> &activeFallbackColors() const;
+    void initPortalSettings();
     void reload();
     void refreshRounding();
 
     QString m_directory;
+    bool m_usePortalFallback = false;
+    int m_portalColorScheme = 0;
+    QColor m_portalAccent;
     QHash<QString, QColor> m_colors;
+    bool m_hasOmarchyPalette = false;
     bool m_light = false;
     QFileSystemWatcher m_watcher;
     QTimer m_debounce;

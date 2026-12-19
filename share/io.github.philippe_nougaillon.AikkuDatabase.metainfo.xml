@@ -1,0 +1,67 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<component type="desktop-application">
+  <id>io.github.philippe_nougaillon.AikkuDatabase</id>
+  <metadata_license>CC0-1.0</metadata_license>
+  <project_license>MIT</project_license>
+
+  <name>Aikku Database</name>
+  <summary>Custom SQLite tables and collections manager</summary>
+  <summary xml:lang="fr">Gestionnaire de tables et collections sur mesure SQLite</summary>
+  <summary xml:lang="da">Brugerdefinerede SQLite-tabeller og samlinger</summary>
+
+  <developer id="io.github.philippe_nougaillon">
+    <name>Philippe Nougaillon</name>
+  </developer>
+
+  <launchable type="desktop-id">io.github.philippe_nougaillon.AikkuDatabase.desktop</launchable>
+
+  <description>
+    <p>
+      Aikku Database is a keyboard-first custom SQLite tables and collections
+      manager inspired by Aikku Access. Model tables with typed attributes,
+      relations, formulas, embedded images, and file attachments, all stored in
+      a single portable SQLite file.
+    </p>
+    <ul>
+      <li>15 attribute types including Text, Number, Euros, Date, List, Status badges, Relations, Formulas, Stars, Images, and File attachments</li>
+      <li>Per-database password encryption at rest (libsodium Argon2id + XChaCha20-Poly1305) with instant lock and configurable idle auto-lock</li>
+      <li>Full-text search, quick filters, date-range filters, sorting, and live Sum/Average footer totals</li>
+      <li>CSV import with automatic type detection and CSV export</li>
+      <li>8 ready-made sample collections to explore right away</li>
+    </ul>
+  </description>
+
+  <screenshots>
+    <screenshot type="default">
+      <caption>Inventory collection with embedded images, status badges, formulas, and totals</caption>
+      <image>https://raw.githubusercontent.com/philippe-nougaillon/aikku-database/main/screenshot.png</image>
+    </screenshot>
+    <screenshot>
+      <caption>Password protection and idle auto-lock settings</caption>
+      <image>https://raw.githubusercontent.com/philippe-nougaillon/aikku-database/main/screenshots/password-protection.png</image>
+    </screenshot>
+    <screenshot>
+      <caption>Locked database screen requiring password to unlock</caption>
+      <image>https://raw.githubusercontent.com/philippe-nougaillon/aikku-database/main/screenshots/database-locked.png</image>
+    </screenshot>
+  </screenshots>
+
+  <url type="homepage">https://github.com/philippe-nougaillon/aikku-database</url>
+  <url type="bugtracker">https://github.com/philippe-nougaillon/aikku-database/issues</url>
+
+  <categories>
+    <category>Utility</category>
+    <category>Database</category>
+    <category>Office</category>
+  </categories>
+
+  <content_rating type="oars-1.1" />
+
+  <releases>
+    <release version="0.1.0" date="2026-12-19">
+      <description>
+        <p>Initial release with custom SQLite tables, embedded media, sample collections, CSV import/export, and per-database libsodium password encryption with idle auto-lock.</p>
+      </description>
+    </release>
+  </releases>
+</component>

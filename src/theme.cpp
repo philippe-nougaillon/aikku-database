@@ -1,6 +1,12 @@
 // Theme watching follows Omacut (MIT, David Heinemeier Hansson).
 #include "theme.h"
 
+#include <QDBusArgument>
+#include <QDBusConnection>
+#include <QDBusInterface>
+#include <QDBusMessage>
+#include <QDBusPendingCallWatcher>
+#include <QDBusPendingReply>
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
@@ -13,7 +19,7 @@
 namespace {
 
 // Without Omarchy: a dark surface and Omarchy's fallback yellow.
-const QHash<QString, QColor> &fallbackColors() {
+const QHash<QString, QColor> &fallbackDarkColors() {
     static const QHash<QString, QColor> colors{
         {"accent", QColor("#FFD60A")},  {"background", QColor("#0e0e10")}, {"foreground", QColor("#e6e6e9")},
         {"selection", QColor("#3a3a40")}, {"muted", QColor("#5c5c66")},    {"red", QColor("#f7768e")},
@@ -21,6 +27,41 @@ const QHash<QString, QColor> &fallbackColors() {
         {"blue", QColor("#7aa2f7")},    {"magenta", QColor("#bb9af7")},    {"cyan", QColor("#7dcfff")},
     };
     return colors;
+}
+
+// Without Omarchy when the desktop requests light mode via xdg-desktop-portal.
+const QHash<QString, QColor> &fallbackLightColors() {
+    static const QHash<QString, QColor> colors{
+        {"accent", QColor("#2563eb")},  {"background", QColor("#f5f5f7")}, {"foreground", QColor("#1c1c1e")},
+        {"selection", QColor("#d4d4dc")}, {"muted", QColor("#6e6e78")},    {"red", QColor("#dc2626")},
+        {"green", QColor("#16a34a")},   {"yellow", QColor("#ca8a04")},     {"orange", QColor("#ea580c")},
+        {"blue", QColor("#2563eb")},    {"magenta", QColor("#9333ea")},    {"cyan", QColor("#0891b2")},
+    };
+    return colors;
+}
+
+QVariant unwrapDbusVariant(QVariant v) {
+    while (v.userType() == qMetaTypeId<QDBusVariant>())
+        v = v.value<QDBusVariant>().variant();
+    return v;
+}
+
+QColor parsePortalAccent(const QVariant &raw) {
+    const QVariant v = unwrapDbusVariant(raw);
+    if (!v.canConvert<QDBusArgument>())
+        return {};
+    const QDBusArgument arg = v.value<QDBusArgument>();
+    if (arg.currentType() != QDBusArgument::StructureType)
+        return {};
+    double r = -1.0, g = -1.0, b = -1.0;
+    arg.beginStructure();
+    if (!arg.atEnd()) arg >> r;
+    if (!arg.atEnd()) arg >> g;
+    if (!arg.atEnd()) arg >> b;
+    arg.endStructure();
+    if (r >= 0.0 && r <= 1.0 && g >= 0.0 && g <= 1.0 && b >= 0.0 && b <= 1.0)
+        return QColor::fromRgbF(static_cast<float>(r), static_cast<float>(g), static_cast<float>(b));
+    return {};
 }
 
 // Older and hand-made themes name some colors differently. Each key takes the
@@ -45,7 +86,8 @@ double luminance(const QColor &c) {
 
 Theme::Theme(const QString &directory, QObject *parent, const QString &hyprctl, const QString &hyprlandEvents)
     : QObject(parent),
-      m_directory(directory.isEmpty() ? QDir::homePath() + "/.local/state/omarchy/current" : directory) {
+      m_directory(directory.isEmpty() ? QDir::homePath() + "/.local/state/omarchy/current" : directory),
+      m_usePortalFallback(directory.isEmpty()) {
     m_debounce.setSingleShot(true);
     m_debounce.setInterval(80);
     connect(&m_watcher, &QFileSystemWatcher::directoryChanged, this, [this] { m_debounce.start(); });
@@ -106,6 +148,8 @@ Theme::Theme(const QString &directory, QObject *parent, const QString &hyprctl, 
         m_events.connectToServer(events, QIODevice::ReadOnly);
     refreshRounding();
     reload();
+    if (m_usePortalFallback)
+        initPortalSettings();
 }
 
 Theme::~Theme() {
@@ -166,16 +210,95 @@ Theme::Palette Theme::readThemeColors(const QString &path) {
     return palette;
 }
 
+const QHash<QString, QColor> &Theme::activeFallbackColors() const {
+    return (m_portalColorScheme == 2) ? fallbackLightColors() : fallbackDarkColors();
+}
+
+void Theme::initPortalSettings() {
+    QDBusConnection bus = QDBusConnection::sessionBus();
+    if (!bus.isConnected())
+        return;
+
+    bus.connect(QStringLiteral("org.freedesktop.portal.Desktop"),
+                QStringLiteral("/org/freedesktop/portal/desktop"),
+                QStringLiteral("org.freedesktop.portal.Settings"),
+                QStringLiteral("SettingChanged"),
+                this,
+                SLOT(onPortalSettingChanged(QString, QString, QDBusVariant)));
+
+    auto readSetting = [this, bus](const QString &key, auto handler) {
+        QDBusMessage msg = QDBusMessage::createMethodCall(
+            QStringLiteral("org.freedesktop.portal.Desktop"),
+            QStringLiteral("/org/freedesktop/portal/desktop"),
+            QStringLiteral("org.freedesktop.portal.Settings"),
+            QStringLiteral("Read"));
+        msg << QStringLiteral("org.freedesktop.appearance") << key;
+        auto *watcher = new QDBusPendingCallWatcher(bus.asyncCall(msg), this);
+        connect(watcher, &QDBusPendingCallWatcher::finished, this, [watcher, handler] {
+            QDBusPendingReply<QDBusVariant> reply = *watcher;
+            if (!reply.isError())
+                handler(unwrapDbusVariant(reply.value().variant()));
+            watcher->deleteLater();
+        });
+    };
+
+    readSetting(QStringLiteral("color-scheme"), [this](const QVariant &v) {
+        bool ok = false;
+        const int scheme = v.toInt(&ok);
+        if (ok)
+            applyPortalAppearance(scheme, m_portalAccent);
+    });
+
+    readSetting(QStringLiteral("accent-color"), [this](const QVariant &v) {
+        const QColor accent = parsePortalAccent(v);
+        if (accent.isValid())
+            applyPortalAppearance(m_portalColorScheme, accent);
+    });
+}
+
+void Theme::onPortalSettingChanged(const QString &ns, const QString &key, const QDBusVariant &value) {
+    if (ns != QLatin1String("org.freedesktop.appearance"))
+        return;
+    if (key == QLatin1String("color-scheme")) {
+        bool ok = false;
+        const int scheme = unwrapDbusVariant(value.variant()).toInt(&ok);
+        if (ok)
+            applyPortalAppearance(scheme, m_portalAccent);
+    } else if (key == QLatin1String("accent-color")) {
+        const QColor accent = parsePortalAccent(value.variant());
+        if (accent.isValid())
+            applyPortalAppearance(m_portalColorScheme, accent);
+    }
+}
+
+void Theme::applyPortalAppearance(int colorScheme, const QColor &accentColor) {
+    const int clamped = (colorScheme >= 0 && colorScheme <= 2) ? colorScheme : 0;
+    if (clamped == m_portalColorScheme && accentColor == m_portalAccent)
+        return;
+    m_portalColorScheme = clamped;
+    m_portalAccent = accentColor;
+    if (!m_hasOmarchyPalette) {
+        m_light = (m_portalColorScheme == 2);
+        emit changed();
+    }
+}
+
 QColor Theme::color(const QString &key) const {
     if (const auto it = m_colors.constFind(key); it != m_colors.constEnd())
         return *it;
-    return fallbackColors().value(key, fallbackColors().value("foreground"));
+    if (!m_hasOmarchyPalette && key == QLatin1String("accent") && m_portalAccent.isValid())
+        return m_portalAccent;
+    const auto &fb = activeFallbackColors();
+    return fb.value(key, fb.value("foreground"));
 }
 
 QVariantMap Theme::colors() const {
     QVariantMap colors;
-    for (auto it = fallbackColors().begin(); it != fallbackColors().end(); ++it)
+    const auto &fb = activeFallbackColors();
+    for (auto it = fb.begin(); it != fb.end(); ++it)
         colors.insert(it.key(), it.value());
+    if (!m_hasOmarchyPalette && m_portalAccent.isValid())
+        colors.insert(QStringLiteral("accent"), m_portalAccent);
     for (auto it = m_colors.begin(); it != m_colors.end(); ++it)
         colors.insert(it.key(), it.value());
     return colors;
@@ -205,9 +328,11 @@ void Theme::reload() {
             m_watcher.addPath(path);
 
     const Palette palette = readThemeColors(m_directory + "/theme/colors.toml");
-    const bool light = palette.colors.isEmpty() ? false : palette.light;
-    if (palette.colors != m_colors || light != m_light) {
+    const bool hasOmarchy = !palette.colors.isEmpty();
+    const bool light = hasOmarchy ? palette.light : (m_portalColorScheme == 2);
+    if (palette.colors != m_colors || hasOmarchy != m_hasOmarchyPalette || light != m_light) {
         m_colors = palette.colors;
+        m_hasOmarchyPalette = hasOmarchy;
         m_light = light;
         emit changed();
     }

@@ -13,7 +13,8 @@
 Translator::Translator(const QString &languageFile, const QString &catalogDirectory, QObject *parent)
     : QTranslator(parent),
       m_languageFile(languageFile.isEmpty() ? QDir::homePath() + "/.config/omarchy/language" : languageFile),
-      m_catalogDirectory(catalogDirectory) {
+      m_catalogDirectory(catalogDirectory),
+      m_useSystemLocaleFallback(languageFile.isEmpty()) {
     m_debounce.setSingleShot(true);
     m_debounce.setInterval(80);
     connect(&m_watcher, &QFileSystemWatcher::directoryChanged, this, [this] { m_debounce.start(); });
@@ -48,6 +49,27 @@ QString Translator::readLanguage(const QString &path) {
     const QString code = QString::fromUtf8(file.readLine()).trimmed();
     static const QRegularExpression valid("^[a-z]{2,3}(-[A-Za-z]{2})?$");
     return valid.match(code).hasMatch() ? code : "en";
+}
+
+// On non-Omarchy desktops without ~/.config/omarchy/language, match the system
+// locale against bundled catalogs (regional tag first, then base language).
+QString Translator::resolveSystemLanguage(const QLocale &locale, const QString &catalogDirectory) {
+    if (locale.language() == QLocale::C)
+        return QStringLiteral("en");
+
+    // locale.name() preserves the explicit territory (e.g. "pt_BR" -> "pt-BR"),
+    // whereas bcp47Name() omits likely-subtag territories like BR for pt_BR.
+    const QString regional = locale.name().replace(QLatin1Char('_'), QLatin1Char('-'));
+    const QString bcp47 = locale.bcp47Name().trimmed();
+    const QString base = regional.section(QLatin1Char('-'), 0, 0).toLower();
+
+    for (const QString &candidate : {regional, bcp47, base}) {
+        if (!candidate.isEmpty()
+            && QFileInfo::exists(catalogDirectory + QLatin1Char('/') + candidate + QLatin1String(".json"))) {
+            return candidate;
+        }
+    }
+    return QStringLiteral("en");
 }
 
 // CLDR cardinal plural categories for whole counts, for Omarchy's languages
@@ -129,7 +151,13 @@ void Translator::reload() {
         m_watcher.addPath(m_languageFile);
 
     // Catalogs are compiled in, so only a different language needs a reload.
-    const QString language = readLanguage(m_languageFile);
+    // On Omarchy, ~/.config/omarchy/language wins; on other Linux distros where
+    // that file does not exist, fall back to the system locale.
+    const QString language = QFileInfo::exists(m_languageFile)
+                                 ? readLanguage(m_languageFile)
+                                 : (m_useSystemLocaleFallback
+                                        ? resolveSystemLanguage(QLocale::system(), m_catalogDirectory)
+                                        : QStringLiteral("en"));
     if (language == this->language())
         return;
 

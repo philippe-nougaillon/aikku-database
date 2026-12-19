@@ -506,6 +506,41 @@ private slots:
         QCOMPARE(theme.radius(), 0);
     }
 
+    void themePortalFallbackLightDarkAndAccent() {
+        QTemporaryDir dir;
+        Theme theme(dir.path());
+        QSignalSpy spy(&theme, &Theme::changed);
+
+        // Portal light mode (2) switches to the built-in light palette.
+        theme.applyPortalAppearance(2);
+        QVERIFY(theme.light());
+        QCOMPARE(theme.background(), QColor("#f5f5f7"));
+        QCOMPARE(theme.accent(), QColor("#2563eb"));
+        QCOMPARE(theme.accentForeground(), QColor("white"));
+        QCOMPARE(spy.count(), 1);
+
+        // Portal accent color overrides fallback accent while preserving light mode.
+        theme.applyPortalAppearance(2, QColor("#e11d48"));
+        QCOMPARE(theme.accent(), QColor("#e11d48"));
+        QCOMPARE(theme.colors().value("accent").value<QColor>(), QColor("#e11d48"));
+        QCOMPARE(spy.count(), 2);
+
+        // Portal dark mode (1) returns to the dark surface while keeping portal accent.
+        theme.applyPortalAppearance(1, QColor("#e11d48"));
+        QVERIFY(!theme.light());
+        QCOMPARE(theme.background(), QColor("#0e0e10"));
+        QCOMPARE(theme.accent(), QColor("#e11d48"));
+
+        // When an Omarchy palette exists, it takes precedence over portal fallback.
+        QVERIFY(QDir(dir.path()).mkpath("theme"));
+        write(dir.path() + "/theme/colors.toml", "mode = \"dark\"\naccent = \"#123456\"\nbackground = \"#111111\"\n");
+        Theme omarchyTheme(dir.path());
+        omarchyTheme.applyPortalAppearance(2, QColor("#ffffff"));
+        QVERIFY(!omarchyTheme.light());
+        QCOMPARE(omarchyTheme.accent(), QColor("#123456"));
+        QCOMPARE(omarchyTheme.background(), QColor("#111111"));
+    }
+
     void themeReadsThePalette() {
         QTemporaryDir dir;
         QVERIFY(QDir(dir.path()).mkpath("theme"));
@@ -571,6 +606,21 @@ private slots:
         Translator translator(dir.path() + "/language", dir.path());
         QCOMPARE(translator.language(), QString("en"));
         QVERIFY(translator.translate("Main", "Save").isNull());
+    }
+
+    void translatorResolvesSystemLocaleFallback() {
+        QTemporaryDir dir;
+        write(dir.path() + "/fr.json", R"({"Save": "Enregistrer"})");
+        write(dir.path() + "/da.json", R"({"Save": "Gem"})");
+        write(dir.path() + "/pt.json", R"({"Save": "Guardar"})");
+        write(dir.path() + "/pt-BR.json", R"({"Save": "Salvar"})");
+
+        QCOMPARE(Translator::resolveSystemLanguage(QLocale("fr_FR"), dir.path()), QString("fr"));
+        QCOMPARE(Translator::resolveSystemLanguage(QLocale("da_DK"), dir.path()), QString("da"));
+        QCOMPARE(Translator::resolveSystemLanguage(QLocale("pt_BR"), dir.path()), QString("pt-BR"));
+        QCOMPARE(Translator::resolveSystemLanguage(QLocale("pt_PT"), dir.path()), QString("pt"));
+        QCOMPARE(Translator::resolveSystemLanguage(QLocale("ja_JP"), dir.path()), QString("en"));
+        QCOMPARE(Translator::resolveSystemLanguage(QLocale::c(), dir.path()), QString("en"));
     }
 
     void translatorFollowsTheLanguageFile() {

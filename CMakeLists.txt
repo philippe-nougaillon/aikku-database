@@ -36,8 +36,24 @@ set_tests_properties(aikku-database_tests PROPERTIES ENVIRONMENT QT_QPA_PLATFORM
 
 # `cmake --install build --prefix ~/.local` puts the app in the launcher
 # before it is packaged; a package installs the same files under /usr.
+# Flatpak overrides AIKKU_APP_ID with its reverse-DNS application ID.
+set(AIKKU_APP_ID "aikku-database" CACHE STRING "Desktop entry and icon ID")
+
 include(GNUInstallDirs)
 install(TARGETS aikku-database RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})
-install(FILES share/aikku-database.desktop DESTINATION ${CMAKE_INSTALL_DATADIR}/applications)
-install(FILES share/aikku-database.svg DESTINATION ${CMAKE_INSTALL_DATADIR}/icons/hicolor/scalable/apps)
+if(AIKKU_APP_ID STREQUAL "aikku-database")
+  install(FILES share/aikku-database.desktop DESTINATION ${CMAKE_INSTALL_DATADIR}/applications)
+  install(FILES share/aikku-database.svg DESTINATION ${CMAKE_INSTALL_DATADIR}/icons/hicolor/scalable/apps)
+else()
+  file(READ share/aikku-database.desktop _desktop_content)
+  string(REPLACE "Icon=aikku-database" "Icon=${AIKKU_APP_ID}" _desktop_content "${_desktop_content}")
+  string(REPLACE "StartupWMClass=aikku-database" "StartupWMClass=${AIKKU_APP_ID}" _desktop_content "${_desktop_content}")
+  file(WRITE "${CMAKE_BINARY_DIR}/${AIKKU_APP_ID}.desktop" "${_desktop_content}")
+  install(FILES "${CMAKE_BINARY_DIR}/${AIKKU_APP_ID}.desktop" DESTINATION ${CMAKE_INSTALL_DATADIR}/applications)
+  install(FILES share/aikku-database.svg
+    DESTINATION ${CMAKE_INSTALL_DATADIR}/icons/hicolor/scalable/apps
+    RENAME "${AIKKU_APP_ID}.svg")
+endif()
+install(FILES share/io.github.philippe_nougaillon.AikkuDatabase.metainfo.xml
+  DESTINATION ${CMAKE_INSTALL_DATADIR}/metainfo)
 install(FILES LICENSE DESTINATION ${CMAKE_INSTALL_DATADIR}/licenses/aikku-database)

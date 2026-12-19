@@ -71,11 +71,13 @@ int main(int argc, char *argv[]) {
         return Cli::run(args);
     }
 
-    // Matches the window to aikku-database.desktop, so the compositor (Wayland app_id)
-    // and the launcher pick up the installed icon. The compiled-in copy covers
-    // a run from build/, and needs qt6-svg's icon engine.
-    app.setDesktopFileName(QStringLiteral("aikku-database"));
-    app.setWindowIcon(QIcon::fromTheme(QStringLiteral("aikku-database"), QIcon(QStringLiteral(":/aikku-database.svg"))));
+    // Matches the window to aikku-database.desktop (or the Flatpak app ID when
+    // sandboxed), so the compositor (Wayland app_id) and launcher pick up the
+    // installed icon. The compiled-in copy covers a run from build/, and needs
+    // qt6-svg's icon engine.
+    const QString desktopId = qEnvironmentVariable("FLATPAK_ID", QStringLiteral("aikku-database"));
+    app.setDesktopFileName(desktopId);
+    app.setWindowIcon(QIcon::fromTheme(desktopId, QIcon(QStringLiteral(":/aikku-database.svg"))));
 
     QQuickStyle::setStyle(QStringLiteral("Material"));
 

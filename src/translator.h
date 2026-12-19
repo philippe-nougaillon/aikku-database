@@ -29,6 +29,8 @@ public:
                       int n = -1) const override;
 
     static QString readLanguage(const QString &path);
+    static QString resolveSystemLanguage(const QLocale &locale,
+                                         const QString &catalogDirectory = QStringLiteral(":/i18n"));
     static QString pluralCategory(const QString &language, long long count);
     static QLocale formatLocale(const QString &language);
 
@@ -40,6 +42,7 @@ private:
 
     QString m_languageFile;
     QString m_catalogDirectory;
+    bool m_useSystemLocaleFallback = false;
     // A translation, and the language whose catalog it came from, so a
     // counted string falling back to English takes English plural rules.
     struct Entry {
