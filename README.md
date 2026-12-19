@@ -1,6 +1,6 @@
 # Aikku Database
 
-A keyboard-first custom SQLite tables and collections manager for Omarchy, inspired by [Aikku Access](https://github.com/philippe-nougaillon/aikku-access). Model tables, define typed attributes and relations, attach embedded images and files, enter and edit records through dynamically generated forms, search and filter, compute formulas and footer aggregations, and import or export CSV collections.
+A keyboard-first custom SQLite tables and collections manager for Omarchy, inspired by [Aikku Access](https://github.com/philippe-nougaillon/aikku-access). Model tables, define typed attributes and relations, attach embedded images and files, enter and edit records through dynamically generated forms, search and filter, compute formulas and footer aggregations, protect databases with password encryption, and import or export CSV collections.
 
 ![Aikku Database — Inventory Sample Table](screenshot.png)
 
@@ -45,6 +45,17 @@ Click **Sample table** (or **Load sample** when empty) to choose from 8 ready-ma
 | ![Dynamic Record Form](screenshots/record-form.png) | ![Sportswear Sample Collection](screenshots/sportswear-table.png) |
 | **Projects (Budgets, Due Dates & Formulas)** | **Bank Balance (Date Filter, Signed Euros & Net Sum)** |
 | ![Projects Sample Collection](screenshots/projects-table.png) | ![Bank Balance Sample Collection](screenshots/bank-balance.png) |
+| **Password Protection & Auto-Lock Settings** | **Locked Database Unlock Screen** |
+| ![Password Protection & Auto-Lock Settings](screenshots/password-protection.png) | ![Locked Database Unlock Screen](screenshots/database-locked.png) |
+
+## Password Protection & Encryption
+
+Any `.sqlite` database can be encrypted at rest independently so its tables, records, embedded images, and attached files cannot be read without your password:
+
+- **Strong Local Encryption**: Uses `libsodium` with **Argon2id** key derivation and **XChaCha20-Poly1305** authenticated encryption, generating a fresh random nonce on every atomic save (`QSaveFile`). Unencrypted `.sqlite` files continue to open directly without changes.
+- **Set, Change, or Remove per Database**: Press `P` (or click **Protect database** / **Password** in the sidebar) to encrypt the current database, change its password, or permanently decrypt it back to a plain SQLite file.
+- **Lock Anytime & Auto-Lock**: Press `L` (or click **Lock** in the sidebar) to immediately clear in-memory data, wipe the private runtime workspace, and show the lock screen. Configure **Auto-lock after inactivity** (`Off`, `1`, `5`, `15`, or `30 min`; defaults to `5 min`) to lock automatically when idle.
+- **No Backdoor**: Keys exist only in memory while unlocked and are zeroed on lock or exit. Keep a safe copy of your password — forgotten passwords cannot be recovered.
 
 ## Keyboard Shortcuts
 
@@ -68,7 +79,7 @@ Click **Sample table** (or **Load sample** when empty) to choose from 8 ready-ma
 | `+` / `-` / `0` | Zoom in / out / reset in the image preview lightbox |
 | `Esc` | Close the active preview, dialog, or clear search |
 | `?` | Show keyboard shortcuts overlay |
-| `Q` | Quit (asks first if a form has unsaved changes) |
+| `Q` / `Ctrl+Q` | Quit (asks first if a form has unsaved changes; `Ctrl+Q` also works when locked) |
 
 ## Headless CLI
 
@@ -83,6 +94,8 @@ aikku-database skill [install]
 ```
 
 ## Build, Test & Install
+
+Requires Qt 6 (`qt6-base`, `qt6-declarative`, `qt6-svg`), `cmake`, and `libsodium`:
 
 ```bash
 bin/build
