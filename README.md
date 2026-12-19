@@ -104,19 +104,26 @@ aikku-database skill [install]
 
 ### Flatpak (Ubuntu, Fedora, Mint, SteamOS & other Linux distros)
 
-Build and install locally with `flatpak-builder` using [flatpak/io.github.philippe_nougaillon.AikkuDatabase.yml](flatpak/io.github.philippe_nougaillon.AikkuDatabase.yml) (or download the prebuilt `aikku-database.flatpak` bundle attached automatically to each tagged GitHub Release):
+**Install the prebuilt Flatpak bundle from GitHub Releases** (fastest, no compiler needed):
 
 ```bash
+flatpak remote-add --if-not-exists --user flathub https://dl.flathub.org/repo/flathub.flatpakrepo
+curl -LO https://github.com/philippe-nougaillon/aikku-database/releases/latest/download/aikku-database.flatpak
+flatpak install --user aikku-database.flatpak
+flatpak run io.github.philippe_nougaillon.AikkuDatabase
+```
+
+*(Flatpak automatically pulls the required `org.kde.Platform//6.10` runtime from Flathub.)*
+
+**Or build the Flatpak locally from source** using [flatpak/io.github.philippe_nougaillon.AikkuDatabase.yml](flatpak/io.github.philippe_nougaillon.AikkuDatabase.yml):
+
+```bash
+git clone https://github.com/philippe-nougaillon/aikku-database.git
+cd aikku-database
 flatpak remote-add --if-not-exists --user flathub https://dl.flathub.org/repo/flathub.flatpakrepo
 flatpak install --user flathub org.kde.Platform//6.10 org.kde.Sdk//6.10
 flatpak-builder --user --install --force-clean build-flatpak flatpak/io.github.philippe_nougaillon.AikkuDatabase.yml
 flatpak run io.github.philippe_nougaillon.AikkuDatabase
-```
-
-If you downloaded a prebuilt `.flatpak` bundle from Releases:
-
-```bash
-flatpak install --user aikku-database.flatpak
 ```
 
 In Flatpak, the default database lives at `~/.var/app/io.github.philippe_nougaillon.AikkuDatabase/data/aikku-database/aikku-database.sqlite`, and you can open or export `.sqlite` and `.csv` files anywhere on disk through the native XDG desktop portal dialog.
