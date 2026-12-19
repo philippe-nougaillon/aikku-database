@@ -1,6 +1,6 @@
 # Aikku Database
 
-A keyboard-first custom SQLite tables and collections manager for Omarchy, inspired by [Aikku Access](https://github.com/philippe-nougaillon/aikku-access). Model tables, define typed attributes and relations, attach embedded images and files, enter and edit records through dynamically generated forms, search and filter, compute formulas and footer aggregations, protect databases with password encryption, and import or export CSV collections.
+A keyboard-first custom SQLite tables and collections manager for Linux (Omarchy, GNOME, KDE Plasma, and other desktops), inspired by [Aikku Access](https://github.com/philippe-nougaillon/aikku-access). Model tables, define typed attributes and relations, attach embedded images and files, enter and edit records through dynamically generated forms, search and filter, compute formulas and footer aggregations, protect databases with password encryption, and import or export CSV collections.
 
 ![Aikku Database — Inventory Sample Table](screenshot.png)
 
@@ -93,11 +93,18 @@ aikku-database export <table-name> <output.csv> [--db <path>] [--password-env <V
 aikku-database skill [install]
 ```
 
+## Desktop Integration
+
+`aikku-database` runs natively on both Omarchy and standard Linux desktops (Wayland or X11) with no hard dependency on Omarchy or Hyprland:
+
+- **Omarchy**: Follows the active `colors.toml` palette (light and dark), Hyprland window rounding via its event socket, and `~/.config/omarchy/language` live.
+- **GNOME, KDE Plasma, COSMIC & other Linux desktops**: Automatically follows your system locale (`LANG`, with English, French, and Danish built in) and listens live to the XDG desktop portal (`org.freedesktop.appearance`) for light/dark mode and desktop accent color. File pickers use the standard `xdg-desktop-portal` chooser.
+
 ## Build, Test & Install
 
 ### Flatpak (Ubuntu, Fedora, Mint, SteamOS & other Linux distros)
 
-Build and install locally with `flatpak-builder` (or download `aikku-database.flatpak` from GitHub Releases):
+Build and install locally with `flatpak-builder` using [flatpak/io.github.philippe_nougaillon.AikkuDatabase.yml](flatpak/io.github.philippe_nougaillon.AikkuDatabase.yml) (or download the prebuilt `aikku-database.flatpak` bundle attached automatically to each tagged GitHub Release):
 
 ```bash
 flatpak remote-add --if-not-exists --user flathub https://dl.flathub.org/repo/flathub.flatpakrepo
@@ -111,6 +118,8 @@ If you downloaded a prebuilt `.flatpak` bundle from Releases:
 ```bash
 flatpak install --user aikku-database.flatpak
 ```
+
+In Flatpak, the default database lives at `~/.var/app/io.github.philippe_nougaillon.AikkuDatabase/data/aikku-database/aikku-database.sqlite`, and you can open or export `.sqlite` and `.csv` files anywhere on disk through the native XDG desktop portal dialog.
 
 ### Build from source (Arch / Omarchy, Ubuntu / Debian, Fedora)
 
