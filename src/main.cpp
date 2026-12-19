@@ -1,6 +1,7 @@
 // aikku-database — SQLite custom tables manager inspired by Aikku Access.
 
 #include <QDir>
+#include <QEvent>
 #include <QFileInfo>
 #include <QGuiApplication>
 #include <QIcon>
@@ -19,6 +20,32 @@
 #include "portalfilepicker.h"
 #include "theme.h"
 #include "translator.h"
+
+namespace {
+class ActivityEventFilter : public QObject {
+public:
+    explicit ActivityEventFilter(Backend *backend, QObject *parent = nullptr)
+        : QObject(parent), m_backend(backend) {}
+
+    bool eventFilter(QObject *watched, QEvent *event) override {
+        switch (event->type()) {
+        case QEvent::KeyPress:
+        case QEvent::MouseButtonPress:
+        case QEvent::MouseMove:
+        case QEvent::Wheel:
+        case QEvent::TouchBegin:
+            m_backend->resetIdleTimer();
+            break;
+        default:
+            break;
+        }
+        return QObject::eventFilter(watched, event);
+    }
+
+private:
+    Backend *m_backend;
+};
+} // namespace
 
 int main(int argc, char *argv[]) {
     const bool headless = Cli::isHeadlessCommand(argc, argv);
@@ -90,12 +117,14 @@ int main(int argc, char *argv[]) {
                     : QString());
     PortalFilePicker picker;
     Backend backend(initialDbPath, &picker);
+    ActivityEventFilter activityFilter(&backend);
+    app.installEventFilter(&activityFilter);
 
-    if (loadDemo && backend.tableCount() == 0) {
+    if (loadDemo && !backend.isLocked() && backend.tableCount() == 0) {
         backend.createSampleTable();
         backend.clearMessages();
     }
-    if (!initialCsvPath.isEmpty())
+    if (!initialCsvPath.isEmpty() && !backend.isLocked())
         backend.importCsvFile(initialCsvPath, 0);
 
     QQmlApplicationEngine engine;

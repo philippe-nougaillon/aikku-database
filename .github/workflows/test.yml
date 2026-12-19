@@ -31,7 +31,7 @@ jobs:
             source "$RUNNER_TEMP/PKGBUILD"
             deps=("${depends[@]}" "${makedepends[@]}" "${checkdepends[@]}")
           else
-            deps=(qt6-base qt6-declarative qt6-svg ttf-dejavu)
+            deps=(qt6-base qt6-declarative qt6-svg libsodium ttf-dejavu)
           fi
           pacman -S --noconfirm --needed base-devel cmake dbus "${deps[@]%%[<>=]*}"
 

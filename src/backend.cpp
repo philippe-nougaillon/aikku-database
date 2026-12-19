@@ -17,6 +17,7 @@
 #include <QRegularExpression>
 #include <QSaveFile>
 #include <QSet>
+#include <QSettings>
 #include <QSqlError>
 #include <QSqlQuery>
 #include <QStandardPaths>
@@ -32,6 +33,14 @@ std::atomic<int> s_connectionCounter{0};
 
 constexpr int kMaxStoredImageDimension = 1600;
 constexpr qint64 kMaxStoredFileBytes = 25 * 1024 * 1024;
+constexpr int kDefaultAutoLockMinutes = 5;
+
+QString settingsFilePath() {
+    const QString cfgDir = QStandardPaths::writableLocation(QStandardPaths::AppConfigLocation);
+    if (cfgDir.isEmpty())
+        return {};
+    return cfgDir + QStringLiteral("/settings.ini");
+}
 
 QString blobExtensionBadge(const QString &filename) {
     const QString ext = QFileInfo(filename).suffix().trimmed().toUpper();
@@ -232,6 +241,15 @@ Backend::Backend(const QString &databasePath, FilePicker *filePicker, QObject *p
         connect(m_filePicker, &FilePicker::failed, this, &Backend::setError);
     }
 
+    m_idleTimer.setSingleShot(true);
+    connect(&m_idleTimer, &QTimer::timeout, this, &Backend::onIdleTimeout);
+
+    const QString cfgPath = settingsFilePath();
+    if (!cfgPath.isEmpty()) {
+        QSettings settings(cfgPath, QSettings::IniFormat);
+        m_autoLockMinutes = qBound(0, settings.value(QStringLiteral("security/autoLockMinutes"), kDefaultAutoLockMinutes).toInt(), 1440);
+    }
+
     QString path = databasePath;
     if (path.isEmpty()) {
         const QString dataDir = QStandardPaths::writableLocation(QStandardPaths::AppDataLocation);
@@ -242,12 +260,11 @@ Backend::Backend(const QString &databasePath, FilePicker *filePicker, QObject *p
 }
 
 Backend::~Backend() {
-    {
-        QSqlDatabase db = QSqlDatabase::database(m_connectionName, false);
-        if (db.isOpen())
-            db.close();
-    }
-    QSqlDatabase::removeDatabase(m_connectionName);
+    m_idleTimer.stop();
+    if (m_isEncrypted && !m_locked)
+        persistEncryptedDatabase();
+    wipeWorkingFiles();
+    m_keyMaterial.wipe();
 }
 
 QString Backend::databaseName() const {
@@ -256,14 +273,67 @@ QString Backend::databaseName() const {
 
 QString Backend::threadSafeDatabasePath() const {
     QMutexLocker locker(&m_dbPathMutex);
-    return m_databasePath;
+    if (m_locked)
+        return {};
+    return m_isEncrypted ? m_workingDbPath : m_databasePath;
 }
 
-bool Backend::initDatabase(const QString &path) {
-    const QFileInfo info(path);
-    if (!info.absolutePath().isEmpty())
-        QDir().mkpath(info.absolutePath());
+void Backend::setAutoLockMinutes(int minutes) {
+    const int clamped = qBound(0, minutes, 1440);
+    if (m_autoLockMinutes == clamped && m_autoLockTimeoutMsOverride == 0)
+        return;
+    m_autoLockMinutes = clamped;
+    m_autoLockTimeoutMsOverride = 0;
+    const QString cfgPath = settingsFilePath();
+    if (!cfgPath.isEmpty()) {
+        QDir().mkpath(QFileInfo(cfgPath).absolutePath());
+        QSettings settings(cfgPath, QSettings::IniFormat);
+        settings.setValue(QStringLiteral("security/autoLockMinutes"), m_autoLockMinutes);
+        settings.sync();
+    }
+    updateIdleTimer();
+    emit securityChanged();
+}
 
+void Backend::setAutoLockTimeoutMsForTest(int ms) {
+    m_autoLockTimeoutMsOverride = qMax(0, ms);
+    updateIdleTimer();
+}
+
+void Backend::resetIdleTimer() {
+    if (!m_isEncrypted || m_locked)
+        return;
+    if (m_autoLockMinutes <= 0 && m_autoLockTimeoutMsOverride <= 0)
+        return;
+    if (m_lastActivityClock.isValid() && m_lastActivityClock.elapsed() < 1000 && m_idleTimer.isActive())
+        return;
+    m_lastActivityClock.start();
+    updateIdleTimer();
+}
+
+void Backend::updateIdleTimer() {
+    if (!m_isEncrypted || m_locked) {
+        m_idleTimer.stop();
+        return;
+    }
+    const int intervalMs = m_autoLockTimeoutMsOverride > 0
+                               ? m_autoLockTimeoutMsOverride
+                               : m_autoLockMinutes * 60 * 1000;
+    if (intervalMs <= 0) {
+        m_idleTimer.stop();
+        return;
+    }
+    m_idleTimer.start(intervalMs);
+}
+
+void Backend::onIdleTimeout() {
+    if (!m_isEncrypted || m_locked)
+        return;
+    m_lockNotice = tr("Locked automatically after inactivity.");
+    lock();
+}
+
+void Backend::closeSqliteConnection() {
     if (QSqlDatabase::contains(m_connectionName)) {
         {
             QSqlDatabase existing = QSqlDatabase::database(m_connectionName, false);
@@ -272,9 +342,73 @@ bool Backend::initDatabase(const QString &path) {
         }
         QSqlDatabase::removeDatabase(m_connectionName);
     }
+}
+
+void Backend::wipeWorkingFiles() {
+    closeSqliteConnection();
+    QString workPath;
+    {
+        QMutexLocker locker(&m_dbPathMutex);
+        workPath = m_workingDbPath;
+        m_workingDbPath.clear();
+    }
+    if (!workPath.isEmpty()) {
+        DbCrypto::secureWipeFile(workPath);
+        DbCrypto::secureWipeFile(workPath + QStringLiteral("-journal"));
+        DbCrypto::secureWipeFile(workPath + QStringLiteral("-wal"));
+        DbCrypto::secureWipeFile(workPath + QStringLiteral("-shm"));
+    }
+    m_workingDir.reset();
+
+    for (const QString &tmpFile : std::as_const(m_extractedTempFiles))
+        DbCrypto::secureWipeFile(tmpFile);
+    m_extractedTempFiles.clear();
+}
+
+bool Backend::createWorkingCopy(const QByteArray &sqliteBytes, QString *workingPathOut) {
+    wipeWorkingFiles();
+
+    QString baseDir = QStandardPaths::writableLocation(QStandardPaths::RuntimeLocation);
+    if (baseDir.isEmpty() || !QFileInfo(baseDir).isWritable())
+        baseDir = QDir::tempPath();
+
+    auto dir = std::make_unique<QTemporaryDir>(baseDir + QStringLiteral("/aikku-db-XXXXXX"));
+    if (!dir->isValid()) {
+        setError(tr("Could not create temporary workspace for decrypted database."));
+        return false;
+    }
+
+    const QString workPath = dir->filePath(QStringLiteral("working.sqlite"));
+    QFile wf(workPath);
+    if (!wf.open(QIODevice::WriteOnly)) {
+        setError(tr("Could not prepare decrypted workspace: %1").arg(wf.errorString()));
+        return false;
+    }
+    wf.setPermissions(QFile::ReadOwner | QFile::WriteOwner);
+    if (!sqliteBytes.isEmpty() && wf.write(sqliteBytes) != sqliteBytes.size()) {
+        wf.close();
+        DbCrypto::secureWipeFile(workPath);
+        setError(tr("Could not prepare decrypted workspace: %1").arg(wf.errorString()));
+        return false;
+    }
+    wf.flush();
+    wf.close();
+
+    m_workingDir = std::move(dir);
+    {
+        QMutexLocker locker(&m_dbPathMutex);
+        m_workingDbPath = workPath;
+    }
+    if (workingPathOut)
+        *workingPathOut = workPath;
+    return true;
+}
+
+bool Backend::openAndEnsureSchema(const QString &sqlitePath) {
+    closeSqliteConnection();
 
     QSqlDatabase db = QSqlDatabase::addDatabase(QStringLiteral("QSQLITE"), m_connectionName);
-    db.setDatabaseName(path);
+    db.setDatabaseName(sqlitePath);
     if (!db.open()) {
         setError(tr("Could not open SQLite database: %1").arg(db.lastError().text()));
         return false;
@@ -282,6 +416,7 @@ bool Backend::initDatabase(const QString &path) {
 
     QSqlQuery query(db);
     query.exec(QStringLiteral("PRAGMA foreign_keys = ON"));
+    query.exec(QStringLiteral("PRAGMA journal_mode = DELETE"));
 
     if (!query.exec(QStringLiteral(
             "CREATE TABLE IF NOT EXISTS tables ("
@@ -346,23 +481,393 @@ bool Backend::initDatabase(const QString &path) {
         return false;
     }
 
-    {
-        QMutexLocker locker(&m_dbPathMutex);
-        m_databasePath = QFileInfo(path).absoluteFilePath();
-        ++m_imageGeneration;
+    return true;
+}
+
+bool Backend::persistEncryptedDatabase() {
+    if (!m_isEncrypted || m_locked || !m_keyMaterial.valid || m_workingDbPath.isEmpty())
+        return true;
+
+    QFile wf(m_workingDbPath);
+    if (!wf.open(QIODevice::ReadOnly)) {
+        setError(tr("Could not read decrypted workspace: %1").arg(wf.errorString()));
+        return false;
     }
-    m_undoStack.clear();
-    m_redoStack.clear();
+    QByteArray plainBytes = wf.readAll();
+    wf.close();
+
+    QByteArray encrypted;
+    QString cryptoErr;
+    const bool ok = DbCrypto::encryptBytes(plainBytes, m_keyMaterial, &encrypted, &cryptoErr);
+    DbCrypto::wipeBytes(plainBytes);
+    if (!ok) {
+        setError(tr("Could not encrypt database: %1").arg(cryptoErr));
+        return false;
+    }
+
+    QSaveFile sf(m_databasePath);
+    sf.setDirectWriteFallback(false);
+    if (!sf.open(QIODevice::WriteOnly) || sf.write(encrypted) != encrypted.size() || !sf.commit()) {
+        setError(tr("Could not save encrypted database: %1").arg(sf.errorString()));
+        return false;
+    }
+    return true;
+}
+
+void Backend::clearInMemoryData() {
+    m_tables.clear();
     m_currentTableId = 0;
+    m_currentTableName.clear();
+    m_currentTableLifo = true;
+    m_fields.clear();
+    m_hasFooterRow = false;
+    m_records.clear();
+    m_totalRecordCount = 0;
+    m_selectedRowIndex = -1;
     m_searchText.clear();
     m_fieldFilters.clear();
     m_dateFilters.clear();
     m_sortFieldId = 0;
     m_sortAscending = false;
+    m_undoStack.clear();
+    m_redoStack.clear();
+}
+
+bool Backend::initDatabase(const QString &path) {
+    if (m_isEncrypted && !m_locked)
+        persistEncryptedDatabase();
+
+    m_idleTimer.stop();
+    wipeWorkingFiles();
+    m_keyMaterial.wipe();
+    m_lockNotice.clear();
+
+    const QFileInfo info(path);
+    const QString absPath = info.absoluteFilePath();
+    if (!info.absolutePath().isEmpty())
+        QDir().mkpath(info.absolutePath());
+
+    if (DbCrypto::isEncryptedFile(absPath)) {
+        {
+            QMutexLocker locker(&m_dbPathMutex);
+            m_databasePath = absPath;
+            m_isEncrypted = true;
+            m_locked = true;
+            ++m_imageGeneration;
+        }
+        clearInMemoryData();
+        emit databaseChanged();
+        emit securityChanged();
+        emit tablesChanged();
+        emit currentTableChanged();
+        emit fieldsChanged();
+        emit recordsChanged();
+        emit selectedRowIndexChanged();
+        emit filtersChanged();
+        emit sortChanged();
+        emit undoStackChanged();
+        return true;
+    }
+
+    if (!openAndEnsureSchema(absPath))
+        return false;
+
+    {
+        QMutexLocker locker(&m_dbPathMutex);
+        m_databasePath = absPath;
+        m_isEncrypted = false;
+        m_locked = false;
+        ++m_imageGeneration;
+    }
+    clearInMemoryData();
 
     emit databaseChanged();
+    emit securityChanged();
     emit undoStackChanged();
     reloadAll();
+    return true;
+}
+
+bool Backend::unlock(const QString &password) {
+    clearMessages();
+    if (!m_isEncrypted || !m_locked)
+        return true;
+    if (password.isEmpty()) {
+        setError(tr("Password cannot be empty."));
+        return false;
+    }
+
+    QFile file(m_databasePath);
+    if (!file.open(QIODevice::ReadOnly)) {
+        setError(tr("Could not read encrypted database: %1").arg(file.errorString()));
+        return false;
+    }
+    const QByteArray encryptedBlob = file.readAll();
+    file.close();
+
+    QByteArray plainBytes;
+    DbCrypto::KeyMaterial mat;
+    bool wrongPassword = false;
+    QString cryptoErr;
+    if (!DbCrypto::decryptBytes(encryptedBlob, password, &plainBytes, &mat, &wrongPassword, &cryptoErr)) {
+        if (wrongPassword)
+            setError(tr("Incorrect password."));
+        else
+            setError(tr("Could not decrypt database: %1").arg(cryptoErr));
+        return false;
+    }
+
+    QString workPath;
+    const bool copied = createWorkingCopy(plainBytes, &workPath);
+    DbCrypto::wipeBytes(plainBytes);
+    if (!copied) {
+        mat.wipe();
+        return false;
+    }
+
+    if (!openAndEnsureSchema(workPath)) {
+        wipeWorkingFiles();
+        mat.wipe();
+        return false;
+    }
+
+    m_keyMaterial = std::move(mat);
+    m_lockNotice.clear();
+    {
+        QMutexLocker locker(&m_dbPathMutex);
+        m_locked = false;
+        ++m_imageGeneration;
+    }
+    clearInMemoryData();
+    m_lastActivityClock.start();
+    updateIdleTimer();
+
+    emit databaseChanged();
+    emit securityChanged();
+    emit undoStackChanged();
+    reloadAll();
+    return true;
+}
+
+void Backend::lock() {
+    if (!m_isEncrypted || m_locked)
+        return;
+
+    persistEncryptedDatabase();
+    m_idleTimer.stop();
+    wipeWorkingFiles();
+    m_keyMaterial.wipe();
+    clearMessages();
+    {
+        QMutexLocker locker(&m_dbPathMutex);
+        m_locked = true;
+        ++m_imageGeneration;
+    }
+    clearInMemoryData();
+
+    emit databaseChanged();
+    emit securityChanged();
+    emit tablesChanged();
+    emit currentTableChanged();
+    emit fieldsChanged();
+    emit recordsChanged();
+    emit selectedRowIndexChanged();
+    emit filtersChanged();
+    emit sortChanged();
+    emit undoStackChanged();
+}
+
+bool Backend::setPassword(const QString &newPassword) {
+    clearMessages();
+    if (m_locked || m_isEncrypted) {
+        setError(tr("Database is already protected with a password."));
+        return false;
+    }
+    if (newPassword.isEmpty()) {
+        setError(tr("Password cannot be empty."));
+        return false;
+    }
+
+    closeSqliteConnection();
+
+    QFile dbFile(m_databasePath);
+    if (!dbFile.open(QIODevice::ReadOnly)) {
+        openAndEnsureSchema(m_databasePath);
+        setError(tr("Could not read SQLite database: %1").arg(dbFile.errorString()));
+        return false;
+    }
+    QByteArray plainBytes = dbFile.readAll();
+    dbFile.close();
+
+    DbCrypto::KeyMaterial mat;
+    QString cryptoErr;
+    if (!DbCrypto::createKeyMaterial(newPassword, &mat, &cryptoErr)) {
+        DbCrypto::wipeBytes(plainBytes);
+        openAndEnsureSchema(m_databasePath);
+        setError(tr("Could not encrypt database: %1").arg(cryptoErr));
+        return false;
+    }
+
+    QByteArray encrypted;
+    if (!DbCrypto::encryptBytes(plainBytes, mat, &encrypted, &cryptoErr)) {
+        DbCrypto::wipeBytes(plainBytes);
+        mat.wipe();
+        openAndEnsureSchema(m_databasePath);
+        setError(tr("Could not encrypt database: %1").arg(cryptoErr));
+        return false;
+    }
+
+    QSaveFile sf(m_databasePath);
+    sf.setDirectWriteFallback(false);
+    if (!sf.open(QIODevice::WriteOnly) || sf.write(encrypted) != encrypted.size() || !sf.commit()) {
+        DbCrypto::wipeBytes(plainBytes);
+        mat.wipe();
+        openAndEnsureSchema(m_databasePath);
+        setError(tr("Could not save encrypted database: %1").arg(sf.errorString()));
+        return false;
+    }
+
+    QString workPath;
+    const bool copied = createWorkingCopy(plainBytes, &workPath);
+    DbCrypto::wipeBytes(plainBytes);
+    if (!copied || !openAndEnsureSchema(workPath)) {
+        wipeWorkingFiles();
+        mat.wipe();
+        {
+            QMutexLocker locker(&m_dbPathMutex);
+            m_isEncrypted = true;
+            m_locked = true;
+            ++m_imageGeneration;
+        }
+        clearInMemoryData();
+        emit databaseChanged();
+        emit securityChanged();
+        return false;
+    }
+
+    m_keyMaterial = std::move(mat);
+    m_lockNotice.clear();
+    {
+        QMutexLocker locker(&m_dbPathMutex);
+        m_isEncrypted = true;
+        m_locked = false;
+        ++m_imageGeneration;
+    }
+    m_lastActivityClock.start();
+    updateIdleTimer();
+
+    emit databaseChanged();
+    emit securityChanged();
+    setNotice(tr("Database encrypted with a password."));
+    return true;
+}
+
+bool Backend::changePassword(const QString &currentPassword, const QString &newPassword) {
+    clearMessages();
+    if (!m_isEncrypted || m_locked || !m_keyMaterial.valid) {
+        setError(tr("Unlock the database before changing its password."));
+        return false;
+    }
+    if (!DbCrypto::verifyPassword(currentPassword, m_keyMaterial)) {
+        setError(tr("Current password is incorrect."));
+        return false;
+    }
+    if (newPassword.isEmpty()) {
+        setError(tr("Password cannot be empty."));
+        return false;
+    }
+
+    DbCrypto::KeyMaterial newMat;
+    QString cryptoErr;
+    if (!DbCrypto::createKeyMaterial(newPassword, &newMat, &cryptoErr)) {
+        setError(tr("Could not encrypt database: %1").arg(cryptoErr));
+        return false;
+    }
+
+    QFile wf(m_workingDbPath);
+    if (!wf.open(QIODevice::ReadOnly)) {
+        newMat.wipe();
+        setError(tr("Could not read decrypted workspace: %1").arg(wf.errorString()));
+        return false;
+    }
+    QByteArray plainBytes = wf.readAll();
+    wf.close();
+
+    QByteArray encrypted;
+    const bool ok = DbCrypto::encryptBytes(plainBytes, newMat, &encrypted, &cryptoErr);
+    DbCrypto::wipeBytes(plainBytes);
+    if (!ok) {
+        newMat.wipe();
+        setError(tr("Could not encrypt database: %1").arg(cryptoErr));
+        return false;
+    }
+
+    QSaveFile sf(m_databasePath);
+    sf.setDirectWriteFallback(false);
+    if (!sf.open(QIODevice::WriteOnly) || sf.write(encrypted) != encrypted.size() || !sf.commit()) {
+        newMat.wipe();
+        setError(tr("Could not save encrypted database: %1").arg(sf.errorString()));
+        return false;
+    }
+
+    m_keyMaterial = std::move(newMat);
+    m_lastActivityClock.start();
+    updateIdleTimer();
+    emit securityChanged();
+    setNotice(tr("Database password updated."));
+    return true;
+}
+
+bool Backend::removePassword(const QString &currentPassword) {
+    clearMessages();
+    if (!m_isEncrypted || m_locked || !m_keyMaterial.valid) {
+        setError(tr("Unlock the database before removing its password."));
+        return false;
+    }
+    if (!DbCrypto::verifyPassword(currentPassword, m_keyMaterial)) {
+        setError(tr("Current password is incorrect."));
+        return false;
+    }
+
+    closeSqliteConnection();
+
+    QFile wf(m_workingDbPath);
+    if (!wf.open(QIODevice::ReadOnly)) {
+        openAndEnsureSchema(m_workingDbPath);
+        setError(tr("Could not read decrypted workspace: %1").arg(wf.errorString()));
+        return false;
+    }
+    QByteArray plainBytes = wf.readAll();
+    wf.close();
+
+    QSaveFile sf(m_databasePath);
+    sf.setDirectWriteFallback(false);
+    if (!sf.open(QIODevice::WriteOnly) || sf.write(plainBytes) != plainBytes.size() || !sf.commit()) {
+        DbCrypto::wipeBytes(plainBytes);
+        openAndEnsureSchema(m_workingDbPath);
+        setError(tr("Could not write unencrypted database: %1").arg(sf.errorString()));
+        return false;
+    }
+    DbCrypto::wipeBytes(plainBytes);
+
+    m_idleTimer.stop();
+    wipeWorkingFiles();
+    m_keyMaterial.wipe();
+    m_lockNotice.clear();
+
+    if (!openAndEnsureSchema(m_databasePath))
+        return false;
+
+    {
+        QMutexLocker locker(&m_dbPathMutex);
+        m_isEncrypted = false;
+        m_locked = false;
+        ++m_imageGeneration;
+    }
+
+    emit databaseChanged();
+    emit securityChanged();
+    setNotice(tr("Password protection removed."));
     return true;
 }
 
@@ -1114,6 +1619,7 @@ int Backend::createTable(const QString &name, bool lifo) {
     m_currentTableId = newId;
     m_sortFieldId = 0;
     m_sortAscending = !lifo;
+    persistEncryptedDatabase();
     reloadAll();
     setNotice(tr("Created table \"%1\".").arg(trimmed));
     return newId;
@@ -1146,6 +1652,7 @@ bool Backend::updateTable(int tableId, const QString &name, bool lifo) {
         return false;
     }
 
+    persistEncryptedDatabase();
     reloadAll();
     setNotice(tr("Updated table \"%1\".").arg(trimmed));
     return true;
@@ -1174,6 +1681,7 @@ bool Backend::deleteTable(int tableId) {
 
     if (m_currentTableId == tableId)
         m_currentTableId = 0;
+    persistEncryptedDatabase();
     reloadAll();
     setNotice(tr("Table deleted."));
     return true;
@@ -1567,6 +2075,7 @@ int Backend::createSampleTable(const QString &preset) {
     m_sortAscending = false;
     emit filtersChanged();
     emit sortChanged();
+    persistEncryptedDatabase();
     reloadAll();
     setNotice(tr("Created sample table \"%1\".").arg(tableTitle));
     return tId;
@@ -1718,6 +2227,7 @@ int Backend::addField(const QString &name, const QString &datatype, const QStrin
     }
 
     const int newFieldId = q.lastInsertId().toInt();
+    persistEncryptedDatabase();
     reloadAll();
     setNotice(tr("Added attribute \"%1\".").arg(trimmedName));
     return newFieldId;
@@ -1768,6 +2278,7 @@ bool Backend::updateField(int fieldId, const QString &name, const QString &datat
         return false;
     }
 
+    persistEncryptedDatabase();
     reloadAll();
     setNotice(tr("Updated attribute \"%1\".").arg(trimmedName));
     return true;
@@ -1799,6 +2310,7 @@ bool Backend::deleteField(int fieldId) {
     if (m_sortFieldId == fieldId)
         m_sortFieldId = 0;
 
+    persistEncryptedDatabase();
     reloadAll();
     setNotice(tr("Attribute deleted."));
     return true;
@@ -1841,6 +2353,7 @@ bool Backend::moveField(int fieldId, int delta) {
         q.exec();
     }
 
+    persistEncryptedDatabase();
     reloadAll();
     return true;
 }
@@ -1972,6 +2485,7 @@ int Backend::saveRecord(int recordIndex, const QVariantMap &fieldValues) {
     }
 
     db.commit();
+    persistEncryptedDatabase();
     reloadAll();
 
     // Select the saved record row in the table view.
@@ -2011,6 +2525,7 @@ bool Backend::deleteRecord(int recordIndex) {
         return false;
     }
 
+    persistEncryptedDatabase();
     reloadAll();
     setNotice(tr("Deleted record #%1.").arg(recordIndex));
     return true;
@@ -2106,7 +2621,8 @@ bool Backend::openDatabaseFile(const QString &filePath) {
         return false;
     if (!initDatabase(filePath.trimmed()))
         return false;
-    setNotice(tr("Opened database \"%1\".").arg(databaseName()));
+    if (!m_locked)
+        setNotice(tr("Opened database \"%1\".").arg(databaseName()));
     return true;
 }
 
@@ -2329,6 +2845,7 @@ bool Backend::importCsvFile(const QString &filePath, int targetTableId, const QS
 
     db.commit();
     m_currentTableId = tableId;
+    persistEncryptedDatabase();
     reloadAll();
     setNotice(tr("Imported %n records from CSV.", "", importedRows));
     return true;
@@ -2411,7 +2928,7 @@ bool Backend::handleDroppedUrls(const QList<QUrl> &urls) {
         if (local.isEmpty())
             continue;
         if (local.endsWith(QLatin1String(".csv"), Qt::CaseInsensitive)) {
-            if (importCsvFile(local, 0))
+            if (!m_locked && importCsvFile(local, 0))
                 handled = true;
         } else if (local.endsWith(QLatin1String(".sqlite"), Qt::CaseInsensitive) ||
                    local.endsWith(QLatin1String(".sqlite3"), Qt::CaseInsensitive) ||
@@ -2540,6 +3057,7 @@ QString Backend::importImageFile(const QString &filePath) {
     }
 
     const int blobId = q.lastInsertId().toInt();
+    persistEncryptedDatabase();
     return QStringLiteral("blob:%1").arg(blobId);
 }
 
@@ -2604,6 +3122,7 @@ QString Backend::importAttachmentFile(const QString &filePath) {
     }
 
     const int blobId = q.lastInsertId().toInt();
+    persistEncryptedDatabase();
     return QStringLiteral("blob:%1").arg(blobId);
 }
 
@@ -2651,6 +3170,8 @@ QString Backend::extractBlobToTempFile(const QString &rawValue) {
         setError(tr("Could not extract attached file: %1").arg(sf.errorString()));
         return {};
     }
+    if (!m_extractedTempFiles.contains(targetPath))
+        m_extractedTempFiles.append(targetPath);
     return targetPath;
 }
 
@@ -2885,6 +3406,7 @@ bool Backend::restoreSnapshot(const Snapshot &snapshot) {
         iq.exec();
     }
     db.commit();
+    persistEncryptedDatabase();
 
     m_currentTableId = snapshot.currentTableId;
     reloadAll();

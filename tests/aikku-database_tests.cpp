@@ -12,11 +12,13 @@
 #include <QQuickWindow>
 #include <QRegularExpression>
 #include <QSignalSpy>
+#include <QStandardPaths>
 #include <QTemporaryDir>
 #include <QtTest>
 
 #include "backend.h"
 #include "blobimageprovider.h"
+#include "dbcrypto.h"
 #include "filepicker.h"
 #include "theme.h"
 #include "translator.h"
@@ -62,6 +64,11 @@ class AikkuTests : public QObject {
     Q_OBJECT
 
 private slots:
+    void initTestCase() {
+        QStandardPaths::setTestModeEnabled(true);
+        QQuickStyle::setStyle("Material");
+    }
+
     void primaryActionCounts() {
         QTemporaryDir dir;
         Backend backend(dir.filePath("test.sqlite"));
@@ -932,6 +939,272 @@ private slots:
         QCOMPARE(backend.tableCount(), tablesBefore + 1);
         QCOMPARE(backend.currentTableName(), QString("Flowers"));
         QCOMPARE(backend.recordCount(), 12);
+
+        QVERIFY2(warnings.isEmpty(), qPrintable(warnings.join('\n')));
+        QCoreApplication::removeTranslator(&translator);
+    }
+
+    void dbCryptoRoundTripAndTamperDetection() {
+        DbCrypto::KeyMaterial mat;
+        QString err;
+        QVERIFY2(DbCrypto::createKeyMaterial("Hunter2!", &mat, &err), qPrintable(err));
+        QVERIFY(mat.valid);
+        QVERIFY(DbCrypto::verifyPassword("Hunter2!", mat));
+        QVERIFY(!DbCrypto::verifyPassword("WrongPass", mat));
+
+        const QByteArray payload("SQLite format 3\0sensitive-payload-12345", 39);
+        QByteArray ct1, ct2;
+        QVERIFY2(DbCrypto::encryptBytes(payload, mat, &ct1, &err), qPrintable(err));
+        QVERIFY2(DbCrypto::encryptBytes(payload, mat, &ct2, &err), qPrintable(err));
+        QVERIFY(DbCrypto::isEncryptedHeader(ct1));
+        QVERIFY(ct1 != ct2); // Fresh random nonce each save.
+        QVERIFY(!ct1.contains("sensitive-payload"));
+
+        QByteArray decrypted;
+        DbCrypto::KeyMaterial unlockedMat;
+        bool wrongPass = false;
+        QVERIFY2(DbCrypto::decryptBytes(ct1, "Hunter2!", &decrypted, &unlockedMat, &wrongPass, &err), qPrintable(err));
+        QCOMPARE(decrypted, payload);
+        QVERIFY(!wrongPass);
+        QVERIFY(unlockedMat.valid);
+
+        // Wrong password fails authentication.
+        QByteArray badOut;
+        QVERIFY(!DbCrypto::decryptBytes(ct1, "NotHunter2!", &badOut, nullptr, &wrongPass, &err));
+        QVERIFY(wrongPass);
+
+        // Tampering with ciphertext or authenticated header fails decryption.
+        QByteArray tamperedCt = ct1;
+        tamperedCt[tamperedCt.size() - 1] = tamperedCt[tamperedCt.size() - 1] ^ 0x01;
+        QVERIFY(!DbCrypto::decryptBytes(tamperedCt, "Hunter2!", &badOut, nullptr, &wrongPass, &err));
+
+        QByteArray tamperedHdr = ct1;
+        tamperedHdr[10] = tamperedHdr[10] ^ 0x01;
+        QVERIFY(!DbCrypto::decryptBytes(tamperedHdr, "Hunter2!", &badOut, nullptr, &wrongPass, &err));
+    }
+
+    void passwordEncryptionLockChangeRemoveAndAutoLock() {
+        QTemporaryDir dir;
+        const QString dbPath = dir.filePath("vault.sqlite");
+
+        // Create an unencrypted database with records and an embedded image.
+        const QString imgPath = dir.filePath("secret.png");
+        QImage img(64, 64, QImage::Format_ARGB32);
+        img.fill(QColor(15, 160, 90));
+        QVERIFY(img.save(imgPath, "PNG"));
+
+        int fSecret = 0;
+        int fPhoto = 0;
+        QString blobRef;
+        {
+            Backend backend(dbPath);
+            QVERIFY(!backend.isEncrypted());
+            QVERIFY(!backend.isLocked());
+
+            QVERIFY(backend.createTable("Vault", true) > 0);
+            fSecret = backend.addField("Secret", "Text", "", true, false);
+            fPhoto = backend.addField("Photo", "Image", "", false, false);
+            QVERIFY(fSecret > 0 && fPhoto > 0);
+
+            blobRef = backend.importImageFile(imgPath);
+            QVERIFY(blobRef.startsWith("blob:"));
+
+            QVariantMap r1;
+            r1.insert(QString::number(fSecret), "TopSecret-Alpha-99");
+            r1.insert(QString::number(fPhoto), blobRef);
+            QCOMPARE(backend.saveRecord(0, r1), 1);
+
+            // Empty password is rejected.
+            QVERIFY(!backend.setPassword(""));
+            QVERIFY(!backend.isEncrypted());
+
+            // Encrypt database on disk.
+            QVERIFY2(backend.setPassword("MasterPass#1"), qPrintable(backend.errorMessage()));
+            QVERIFY(backend.isEncrypted());
+            QVERIFY(!backend.isLocked());
+            QVERIFY(DbCrypto::isEncryptedFile(dbPath));
+
+            // Plaintext must not appear in the encrypted file on disk.
+            QFile onDisk(dbPath);
+            QVERIFY(onDisk.open(QIODevice::ReadOnly));
+            const QByteArray diskBytes = onDisk.readAll();
+            onDisk.close();
+            QVERIFY(!diskBytes.startsWith("SQLite format 3"));
+            QVERIFY(!diskBytes.contains("TopSecret-Alpha-99"));
+
+            // Mutations while unlocked persist encrypted to disk.
+            QVariantMap r2;
+            r2.insert(QString::number(fSecret), "TopSecret-Beta-77");
+            QCOMPARE(backend.saveRecord(0, r2), 2);
+            QCOMPARE(backend.recordCount(), 2);
+
+            // Embedded image remains readable via threadSafeDatabasePath while unlocked.
+            const QImage loadedWhileUnlocked = Backend::loadBlobImageFromFile(
+                backend.threadSafeDatabasePath(), Backend::parseBlobId(blobRef));
+            QCOMPARE(loadedWhileUnlocked.size(), QSize(64, 64));
+
+            // Lock clears in-memory data and wipes working path.
+            backend.lock();
+            QVERIFY(backend.isLocked());
+            QCOMPARE(backend.tableCount(), 0);
+            QCOMPARE(backend.recordCount(), 0);
+            QVERIFY(backend.threadSafeDatabasePath().isEmpty());
+
+            // Wrong password fails unlock.
+            QVERIFY(!backend.unlock("WrongPass"));
+            QVERIFY(backend.isLocked());
+            QVERIFY(!backend.errorMessage().isEmpty());
+
+            // Right password unlocks and restores everything.
+            QVERIFY2(backend.unlock("MasterPass#1"), qPrintable(backend.errorMessage()));
+            QVERIFY(!backend.isLocked());
+            QCOMPARE(backend.tableCount(), 1);
+            QCOMPARE(backend.recordCount(), 2);
+        }
+
+        // Re-opening the encrypted file with a fresh Backend starts locked.
+        {
+            Backend reopened(dbPath);
+            QVERIFY(reopened.isEncrypted());
+            QVERIFY(reopened.isLocked());
+            QCOMPARE(reopened.tableCount(), 0);
+
+            QVERIFY2(reopened.unlock("MasterPass#1"), qPrintable(reopened.errorMessage()));
+            QCOMPARE(reopened.tableCount(), 1);
+            QCOMPARE(reopened.recordCount(), 2);
+            const QImage loadedImg = Backend::loadBlobImageFromFile(
+                reopened.threadSafeDatabasePath(), Backend::parseBlobId(blobRef));
+            QCOMPARE(loadedImg.size(), QSize(64, 64));
+
+            // Change password rejects wrong current password, accepts right one.
+            QVERIFY(!reopened.changePassword("BadCurrent", "NewPass#2"));
+            QVERIFY2(reopened.changePassword("MasterPass#1", "NewPass#2"), qPrintable(reopened.errorMessage()));
+            reopened.lock();
+            QVERIFY(!reopened.unlock("MasterPass#1"));
+            QVERIFY2(reopened.unlock("NewPass#2"), qPrintable(reopened.errorMessage()));
+
+            // Auto-lock fires automatically after inactivity timeout.
+            reopened.setAutoLockTimeoutMsForTest(80);
+            QTRY_COMPARE_WITH_TIMEOUT(reopened.isLocked(), true, 1500);
+            QVERIFY(!reopened.lockNotice().isEmpty());
+
+            // Unlock again and remove password protection.
+            QVERIFY2(reopened.unlock("NewPass#2"), qPrintable(reopened.errorMessage()));
+            QVERIFY(reopened.lockNotice().isEmpty());
+            QVERIFY(!reopened.removePassword("WrongCurrent"));
+            QVERIFY2(reopened.removePassword("NewPass#2"), qPrintable(reopened.errorMessage()));
+            QVERIFY(!reopened.isEncrypted());
+            QVERIFY(!reopened.isLocked());
+            QVERIFY(!DbCrypto::isEncryptedFile(dbPath));
+        }
+
+        // Re-opening after removing password opens directly unlocked with all data intact.
+        {
+            Backend plainReopened(dbPath);
+            QVERIFY(!plainReopened.isEncrypted());
+            QVERIFY(!plainReopened.isLocked());
+            QCOMPARE(plainReopened.tableCount(), 1);
+            QCOMPARE(plainReopened.recordCount(), 2);
+        }
+    }
+
+    void passwordProtectionWindowUi() {
+        QTemporaryDir dir;
+        Translator translator(dir.filePath("language"));
+        QCoreApplication::installTranslator(&translator);
+
+        Theme theme(dir.path(), nullptr, dir.filePath("no-hyprctl"), {});
+        Backend backend(dir.filePath("ui-vault.sqlite"));
+        QVERIFY(backend.createTable("Notes", true) > 0);
+        const int fTitle = backend.addField("Title", "Text", "", true, false);
+        QVariantMap row;
+        row.insert(QString::number(fTitle), "Private memo");
+        QCOMPARE(backend.saveRecord(0, row), 1);
+
+        QQmlApplicationEngine engine;
+        engine.addImageProvider("aikku", new BlobImageProvider(&backend));
+        engine.rootContext()->setContextProperty("translator", &translator);
+        engine.rootContext()->setContextProperty("theme", &theme);
+        engine.rootContext()->setContextProperty("backend", &backend);
+        QStringList warnings;
+        QObject::connect(&engine, &QQmlApplicationEngine::warnings, &engine, [&](const QList<QQmlError> &list) {
+            for (const QQmlError &e : list)
+                warnings << e.toString();
+        });
+        engine.load(QUrl("qrc:/Main.qml"));
+        QVERIFY(!engine.rootObjects().isEmpty());
+        auto *window = qobject_cast<QQuickWindow *>(engine.rootObjects().constFirst());
+        QVERIFY(window);
+        QVERIFY(QTest::qWaitForWindowExposed(window));
+
+        auto *protectBtn = findVisualItem(window->contentItem(), "protectDbBtn");
+        auto *lockBtn = findVisualItem(window->contentItem(), "lockNowBtn");
+        auto *unlockOverlay = findVisualItem(window->contentItem(), "unlockOverlay");
+        QVERIFY(protectBtn != nullptr && lockBtn != nullptr && unlockOverlay != nullptr);
+        QVERIFY(protectBtn->isVisible());
+        QVERIFY(!lockBtn->isVisible());
+        QVERIFY(!unlockOverlay->isVisible());
+
+        // Open password dialog, encrypt the database via UI inputs.
+        QMetaObject::invokeMethod(window, "openPasswordDialog");
+        QTest::qWait(50);
+        QCOMPARE(window->property("passwordDialogVisible").toBool(), true);
+
+        auto *newPwd = findVisualItem(window->contentItem(), "newPasswordInput");
+        auto *confirmPwd = findVisualItem(window->contentItem(), "confirmPasswordInput");
+        auto *submitBtn = findVisualItem(window->contentItem(), "passwordDialogSubmitBtn");
+        QVERIFY(newPwd != nullptr && confirmPwd != nullptr && submitBtn != nullptr);
+
+        // Mismatched confirmation shows validation error and keeps dialog open.
+        newPwd->setProperty("text", "UiSecret!9");
+        confirmPwd->setProperty("text", "Mismatch");
+        QMetaObject::invokeMethod(window, "submitPasswordDialog");
+        QCOMPARE(window->property("passwordDialogVisible").toBool(), true);
+        QVERIFY(!window->property("passwordDialogError").toString().isEmpty());
+        QVERIFY(!backend.isEncrypted());
+
+        // Matching confirmation encrypts database and closes dialog.
+        confirmPwd->setProperty("text", "UiSecret!9");
+        QMetaObject::invokeMethod(window, "submitPasswordDialog");
+        QTest::qWait(50);
+        QCOMPARE(window->property("passwordDialogVisible").toBool(), false);
+        QVERIFY(backend.isEncrypted());
+        QVERIFY(!backend.isLocked());
+        QVERIFY(lockBtn->isVisible());
+
+        // Click Lock button -> full-screen unlock overlay appears.
+        const QPoint lockCenter = lockBtn->mapToScene(QPointF(lockBtn->width() / 2.0, lockBtn->height() / 2.0)).toPoint();
+        QTest::mouseClick(window, Qt::LeftButton, Qt::NoModifier, lockCenter);
+        QTest::qWait(50);
+        QVERIFY(backend.isLocked());
+        QVERIFY(unlockOverlay->isVisible());
+
+        // Wrong password stays locked; right password unlocks.
+        auto *unlockInput = findVisualItem(window->contentItem(), "unlockPasswordInput");
+        QVERIFY(unlockInput != nullptr);
+        unlockInput->setProperty("text", "WrongSecret");
+        QMetaObject::invokeMethod(window, "submitUnlock");
+        QVERIFY(backend.isLocked());
+        QVERIFY(!backend.errorMessage().isEmpty());
+
+        unlockInput->setProperty("text", "UiSecret!9");
+        QMetaObject::invokeMethod(window, "submitUnlock");
+        QTest::qWait(50);
+        QVERIFY(!backend.isLocked());
+        QVERIFY(!unlockOverlay->isVisible());
+        QCOMPARE(backend.recordCount(), 1);
+
+        // Open password dialog and remove password protection.
+        QMetaObject::invokeMethod(window, "openPasswordDialog");
+        QTest::qWait(40);
+        window->setProperty("passwordDialogTab", 1);
+        auto *curPwd = findVisualItem(window->contentItem(), "currentPasswordInput");
+        QVERIFY(curPwd != nullptr);
+        curPwd->setProperty("text", "UiSecret!9");
+        QMetaObject::invokeMethod(window, "submitPasswordDialog");
+        QTest::qWait(40);
+        QCOMPARE(window->property("passwordDialogVisible").toBool(), false);
+        QVERIFY(!backend.isEncrypted());
 
         QVERIFY2(warnings.isEmpty(), qPrintable(warnings.join('\n')));
         QCoreApplication::removeTranslator(&translator);

@@ -1,14 +1,21 @@
 #pragma once
 
+#include <QElapsedTimer>
 #include <QHash>
 #include <QImage>
 #include <QList>
 #include <QMutex>
 #include <QObject>
 #include <QSqlDatabase>
+#include <QStringList>
+#include <QTemporaryDir>
+#include <QTimer>
 #include <QUrl>
 #include <QVariantList>
 #include <QVariantMap>
+#include <memory>
+
+#include "dbcrypto.h"
 
 class FilePicker;
 
@@ -17,6 +24,10 @@ class Backend : public QObject {
     Q_PROPERTY(QString databasePath READ databasePath NOTIFY databaseChanged)
     Q_PROPERTY(QString databaseName READ databaseName NOTIFY databaseChanged)
     Q_PROPERTY(int imageGeneration READ imageGeneration NOTIFY databaseChanged)
+    Q_PROPERTY(bool encrypted READ isEncrypted NOTIFY securityChanged)
+    Q_PROPERTY(bool locked READ isLocked NOTIFY securityChanged)
+    Q_PROPERTY(int autoLockMinutes READ autoLockMinutes WRITE setAutoLockMinutes NOTIFY securityChanged)
+    Q_PROPERTY(QString lockNotice READ lockNotice NOTIFY securityChanged)
     Q_PROPERTY(QVariantList tables READ tables NOTIFY tablesChanged)
     Q_PROPERTY(int tableCount READ tableCount NOTIFY tablesChanged)
     Q_PROPERTY(int count READ tableCount NOTIFY tablesChanged)
@@ -52,6 +63,12 @@ public:
     QString databaseName() const;
     int imageGeneration() const { return m_imageGeneration; }
     QString threadSafeDatabasePath() const;
+    bool isEncrypted() const { return m_isEncrypted; }
+    bool isLocked() const { return m_locked; }
+    int autoLockMinutes() const { return m_autoLockMinutes; }
+    void setAutoLockMinutes(int minutes);
+    QString lockNotice() const { return m_lockNotice; }
+    void setAutoLockTimeoutMsForTest(int ms);
     QVariantList tables() const { return m_tables; }
     int tableCount() const { return m_tables.size(); }
     int count() const { return m_tables.size(); }
@@ -158,6 +175,14 @@ public:
     Q_INVOKABLE void redo();
     Q_INVOKABLE void clearMessages();
 
+    // Password protection, locking, and idle auto-lock
+    Q_INVOKABLE bool unlock(const QString &password);
+    Q_INVOKABLE void lock();
+    Q_INVOKABLE bool setPassword(const QString &newPassword);
+    Q_INVOKABLE bool changePassword(const QString &currentPassword, const QString &newPassword);
+    Q_INVOKABLE bool removePassword(const QString &currentPassword);
+    Q_INVOKABLE void resetIdleTimer();
+
     // Static helpers matching Aikku Access domain rules
     static QString detectDatatype(const QString &sample);
     static QString evaluateFormula(const QString &formulaExpr,
@@ -168,6 +193,7 @@ public:
 
 signals:
     void databaseChanged();
+    void securityChanged();
     void tablesChanged();
     void currentTableChanged();
     void fieldsChanged();
@@ -222,6 +248,14 @@ private:
     };
 
     bool initDatabase(const QString &path);
+    bool openAndEnsureSchema(const QString &sqlitePath);
+    void closeSqliteConnection();
+    void wipeWorkingFiles();
+    bool createWorkingCopy(const QByteArray &sqliteBytes, QString *workingPathOut);
+    bool persistEncryptedDatabase();
+    void clearInMemoryData();
+    void updateIdleTimer();
+    void onIdleTimeout();
     void reloadAll();
     void reloadTables();
     void reloadFieldsAndRecords();
@@ -236,6 +270,17 @@ private:
     QString m_connectionName;
     mutable QMutex m_dbPathMutex;
     QString m_databasePath;
+    QString m_workingDbPath;
+    std::unique_ptr<QTemporaryDir> m_workingDir;
+    QStringList m_extractedTempFiles;
+    DbCrypto::KeyMaterial m_keyMaterial;
+    bool m_isEncrypted = false;
+    bool m_locked = false;
+    int m_autoLockMinutes = 5;
+    int m_autoLockTimeoutMsOverride = 0;
+    QString m_lockNotice;
+    QTimer m_idleTimer;
+    QElapsedTimer m_lastActivityClock;
     int m_imageGeneration = 0;
     FilePicker *m_filePicker = nullptr;
     int m_pendingImportTableId = 0;

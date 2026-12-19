@@ -28,10 +28,10 @@ by default) and can import/export CSV files without needing a display.
 
 ## Commands
 
-- `aikku-database tables [--db <path>] [--json]` — List all tables, field counts, and record counts.
-- `aikku-database check [--db <path>] [--json]` — Validate tables, required fields, and formulas.
-- `aikku-database import <file.csv> [--table <name>] [--db <path>] [--json]` — Import a CSV file into a new or existing table.
-- `aikku-database export <table-name> <output.csv> [--db <path>] [--json]` — Export a table to CSV.
+- `aikku-database tables [--db <path>] [--password-env <VAR>] [--json]` — List all tables, field counts, and record counts.
+- `aikku-database check [--db <path>] [--password-env <VAR>] [--json]` — Validate tables, required fields, and formulas.
+- `aikku-database import <file.csv> [--table <name>] [--db <path>] [--password-env <VAR>] [--json]` — Import a CSV file into a new or existing table.
+- `aikku-database export <table-name> <output.csv> [--db <path>] [--password-env <VAR>] [--json]` — Export a table to CSV.
 - `aikku-database open [database.sqlite|file.csv]` — Open the desktop GUI.
 )SKILL";
 
@@ -77,10 +77,12 @@ int run(const QStringList &args) {
     const QString cmd = args.at(1);
     bool json = args.contains(QStringLiteral("--json"));
     QString dbPath;
+    QString passwordEnv;
     for (int i = 2; i < args.size(); ++i) {
         if (args.at(i) == QLatin1String("--db") && i + 1 < args.size()) {
-            dbPath = args.at(i + 1);
-            break;
+            dbPath = args.at(++i);
+        } else if (args.at(i) == QLatin1String("--password-env") && i + 1 < args.size()) {
+            passwordEnv = args.at(++i);
         }
     }
 
@@ -95,11 +97,11 @@ int run(const QStringList &args) {
             << "Editor:\n"
             << "  open [file.sqlite|file.csv]          Open the desktop application\n\n"
             << "Headless commands:\n"
-            << "  tables [--db <path>] [--json]        List tables in the database\n"
-            << "  check [--db <path>] [--json]         Check required fields and formulas\n"
-            << "  import <csv> [--db <path>] [--json]  Import a CSV file as a table\n"
-            << "  export <table> <csv> [--db <path>]   Export a table to CSV\n"
-            << "  skill [install]                      Print or install the agent skill\n";
+            << "  tables [--db <path>] [--password-env <VAR>] [--json]        List tables in the database\n"
+            << "  check [--db <path>] [--password-env <VAR>] [--json]         Check required fields and formulas\n"
+            << "  import <csv> [--db <path>] [--password-env <VAR>] [--json]  Import a CSV file as a table\n"
+            << "  export <table> <csv> [--db <path>] [--password-env <VAR>]   Export a table to CSV\n"
+            << "  skill [install]                                             Print or install the agent skill\n";
         return 0;
     }
 
@@ -131,6 +133,20 @@ int run(const QStringList &args) {
     if (!backend.errorMessage().isEmpty()) {
         printError(backend.errorMessage(), json);
         return 1;
+    }
+    if (backend.isLocked()) {
+        if (passwordEnv.isEmpty()) {
+            printError(QStringLiteral("Database is password-protected. Pass --password-env <VAR> or unlock it in the app."), json);
+            return 1;
+        }
+        const QString pass = qEnvironmentVariable(passwordEnv.toUtf8().constData());
+        if (!backend.unlock(pass)) {
+            printError(backend.errorMessage().isEmpty()
+                           ? QStringLiteral("Could not unlock encrypted database.")
+                           : backend.errorMessage(),
+                       json);
+            return 1;
+        }
     }
 
     if (cmd == QLatin1String("tables")) {

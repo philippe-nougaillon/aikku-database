@@ -16,6 +16,7 @@ A keyboard-first custom SQLite tables and collections manager for Omarchy, inspi
 - **Search, Quick Filters & Sorting**: Full-text search across records (matching attachment filenames instead of internal IDs), per-attribute quick filters (`filtre` flag) and date-range filters, column sorting, and sticky footer `Sum` / `Average` aggregations.
 - **CSV Import & Export**: Import CSV files into a new table (auto-detecting `Text`, `Number`, `Date`, and `Yes / No` columns) or export any table to CSV.
 - **Single SQLite Database**: Stores all tables, fields, values, and embedded image/file blobs in `~/.local/share/aikku-database/aikku-database.sqlite` (or any `.sqlite` file passed on the command line or opened via the XDG desktop portal).
+- **Password Encryption & Auto-Lock**: Optionally encrypt any `.sqlite` database file at rest with `libsodium` (Argon2id key derivation + XChaCha20-Poly1305 authenticated encryption), leaving all tables, records, images, and attachments unreadable without your password. Set, change, or remove a password per database (`P`), lock on demand (`L`), and auto-lock after configurable inactivity (default 5 minutes).
 - **Omarchy Native**: Follows the full Omarchy theme palette (light and dark), Hyprland window rounding via its event socket, and system language live (English, French, Danish).
 
 ## Sample Collections
@@ -61,6 +62,8 @@ Click **Sample table** (or **Load sample** when empty) to choose from 8 ready-ma
 | `I` | Import a CSV file into a table |
 | `E` | Export the current table to CSV |
 | `O` | Open a SQLite database file |
+| `P` | Password & auto-lock settings (encrypt, change, or remove password) |
+| `L` | Lock the current encrypted database |
 | `Ctrl+Z` / `Ctrl+Shift+Z` | Undo / Redo |
 | `+` / `-` / `0` | Zoom in / out / reset in the image preview lightbox |
 | `Esc` | Close the active preview, dialog, or clear search |
@@ -72,10 +75,10 @@ Click **Sample table** (or **Load sample** when empty) to choose from 8 ready-ma
 `aikku-database` includes headless commands for scripts and coding agents:
 
 ```bash
-aikku-database tables [--db <path>] [--json]
-aikku-database check [--db <path>] [--json]
-aikku-database import <file.csv> [--db <path>] [--json]
-aikku-database export <table-name> <output.csv> [--db <path>] [--json]
+aikku-database tables [--db <path>] [--password-env <VAR>] [--json]
+aikku-database check [--db <path>] [--password-env <VAR>] [--json]
+aikku-database import <file.csv> [--db <path>] [--password-env <VAR>] [--json]
+aikku-database export <table-name> <output.csv> [--db <path>] [--password-env <VAR>] [--json]
 aikku-database skill [install]
 ```
 

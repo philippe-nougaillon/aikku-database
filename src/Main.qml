@@ -10,7 +10,9 @@ ApplicationWindow {
     minimumWidth: 780
     minimumHeight: 520
     visible: true
-    title: backend.currentTableName === "" ? "aikku-database" : "aikku-database — " + backend.currentTableName
+    title: backend.locked
+        ? "aikku-database — " + qsTr("Locked")
+        : (backend.currentTableName === "" ? "aikku-database" : "aikku-database — " + backend.currentTableName)
     color: theme.background
 
     Material.theme: theme.light ? Material.Light : Material.Dark
@@ -100,9 +102,16 @@ ApplicationWindow {
     property string imagePreviewMeta: ""
     property real imagePreviewZoom: 1.0
 
+    property bool passwordDialogVisible: false
+    property int passwordDialogTab: 0
+    property string passwordDialogError: ""
+    property bool showPasswords: false
+    property bool showUnlockPassword: false
+
     readonly property bool overlayOpen: helpVisible || sampleDialogVisible || tableDialogVisible || fieldsDialogVisible
         || recordDialogVisible || deleteTableConfirmVisible || deleteRecordConfirmVisible
-        || discardRecordConfirmVisible || quitConfirmVisible || imagePreviewVisible || backend.busy
+        || discardRecordConfirmVisible || quitConfirmVisible || imagePreviewVisible
+        || passwordDialogVisible || backend.locked || backend.busy
     readonly property bool typingInSearch: searchInput.activeFocus
 
     readonly property bool tableHasImageField: {
@@ -425,6 +434,98 @@ ApplicationWindow {
         imagePreviewZoom = Math.max(1.0, Math.min(4.0, Math.round((imagePreviewZoom + delta) * 4) / 4))
     }
 
+    function openPasswordDialog() {
+        if (backend.locked)
+            return
+        backend.clearMessages()
+        passwordDialogError = ""
+        passwordDialogTab = 0
+        showPasswords = false
+        currentPasswordInput.text = ""
+        newPasswordInput.text = ""
+        confirmPasswordInput.text = ""
+        passwordDialogVisible = true
+        Qt.callLater(function() {
+            if (backend.encrypted)
+                currentPasswordInput.forceActiveFocus()
+            else
+                newPasswordInput.forceActiveFocus()
+        })
+    }
+
+    function closePasswordDialog() {
+        currentPasswordInput.text = ""
+        newPasswordInput.text = ""
+        confirmPasswordInput.text = ""
+        passwordDialogError = ""
+        showPasswords = false
+        passwordDialogVisible = false
+    }
+
+    function submitPasswordDialog() {
+        passwordDialogError = ""
+        if (!backend.encrypted) {
+            if (newPasswordInput.text.length === 0) {
+                passwordDialogError = qsTr("Password cannot be empty.")
+                newPasswordInput.forceActiveFocus()
+                return
+            }
+            if (newPasswordInput.text !== confirmPasswordInput.text) {
+                passwordDialogError = qsTr("Passwords do not match.")
+                confirmPasswordInput.forceActiveFocus()
+                return
+            }
+            if (backend.setPassword(newPasswordInput.text))
+                closePasswordDialog()
+            else
+                passwordDialogError = backend.errorMessage
+            return
+        }
+
+        if (currentPasswordInput.text.length === 0) {
+            passwordDialogError = qsTr("Enter your current password.")
+            currentPasswordInput.forceActiveFocus()
+            return
+        }
+
+        if (passwordDialogTab === 0) {
+            if (newPasswordInput.text.length === 0) {
+                passwordDialogError = qsTr("Password cannot be empty.")
+                newPasswordInput.forceActiveFocus()
+                return
+            }
+            if (newPasswordInput.text !== confirmPasswordInput.text) {
+                passwordDialogError = qsTr("Passwords do not match.")
+                confirmPasswordInput.forceActiveFocus()
+                return
+            }
+            if (backend.changePassword(currentPasswordInput.text, newPasswordInput.text))
+                closePasswordDialog()
+            else
+                passwordDialogError = backend.errorMessage
+        } else {
+            if (backend.removePassword(currentPasswordInput.text))
+                closePasswordDialog()
+            else
+                passwordDialogError = backend.errorMessage
+        }
+    }
+
+    function submitUnlock() {
+        if (backend.unlock(unlockPasswordInput.text)) {
+            unlockPasswordInput.text = ""
+            showUnlockPassword = false
+        } else {
+            unlockPasswordInput.selectAll()
+            unlockPasswordInput.forceActiveFocus()
+        }
+    }
+
+    Component.onCompleted: {
+        if (backend.locked)
+            Qt.callLater(function() { unlockPasswordInput.forceActiveFocus() })
+    }
+
     Connections {
         target: backend
         function onImagePicked(fieldId, blobRef) {
@@ -434,6 +535,26 @@ ApplicationWindow {
         function onFilePicked(fieldId, blobRef) {
             if (win.recordDialogVisible && blobRef !== "")
                 win.setRecordFieldValue(fieldId, blobRef)
+        }
+        function onSecurityChanged() {
+            if (backend.locked) {
+                win.helpVisible = false
+                win.sampleDialogVisible = false
+                win.tableDialogVisible = false
+                win.fieldsDialogVisible = false
+                win.recordDialogVisible = false
+                win.deleteTableConfirmVisible = false
+                win.deleteRecordConfirmVisible = false
+                win.discardRecordConfirmVisible = false
+                win.quitConfirmVisible = false
+                win.imagePreviewVisible = false
+                win.recordFormValues = ({})
+                win.recordDirty = false
+                win.closePasswordDialog()
+                unlockPasswordInput.text = ""
+                win.showUnlockPassword = false
+                Qt.callLater(function() { unlockPasswordInput.forceActiveFocus() })
+            }
         }
     }
 
@@ -457,14 +578,16 @@ ApplicationWindow {
     // Keyboard shortcuts
     Shortcut {
         sequence: "?"
-        enabled: !win.typingInSearch && !win.sampleDialogVisible && !win.tableDialogVisible && !win.fieldsDialogVisible && !win.recordDialogVisible && !win.imagePreviewVisible
+        enabled: !win.typingInSearch && !win.sampleDialogVisible && !win.tableDialogVisible && !win.fieldsDialogVisible && !win.recordDialogVisible && !win.imagePreviewVisible && !win.passwordDialogVisible && !backend.locked
         onActivated: win.helpVisible = !win.helpVisible
     }
     Shortcut {
         sequence: "Escape"
         onActivated: {
+            if (backend.locked) return
             if (win.imagePreviewVisible) win.closeImagePreview()
             else if (win.helpVisible) win.helpVisible = false
+            else if (win.passwordDialogVisible) win.closePasswordDialog()
             else if (win.quitConfirmVisible) win.quitConfirmVisible = false
             else if (win.discardRecordConfirmVisible) win.discardRecordConfirmVisible = false
             else if (win.deleteRecordConfirmVisible) win.deleteRecordConfirmVisible = false
@@ -478,6 +601,10 @@ ApplicationWindow {
                 backend.searchText = ""
             }
         }
+    }
+    Shortcut {
+        sequence: "Ctrl+Q"
+        onActivated: win.requestQuit()
     }
     Shortcut {
         sequences: ["+", "="]
@@ -540,6 +667,16 @@ ApplicationWindow {
         onActivated: backend.openDatabaseDialog()
     }
     Shortcut {
+        sequence: "P"
+        enabled: !win.overlayOpen && !win.typingInSearch
+        onActivated: win.openPasswordDialog()
+    }
+    Shortcut {
+        sequence: "L"
+        enabled: !win.overlayOpen && !win.typingInSearch && backend.encrypted
+        onActivated: backend.lock()
+    }
+    Shortcut {
         sequences: ["Return", "Enter"]
         enabled: !win.overlayOpen && !win.typingInSearch && backend.selectedRecordIndex > 0
         onActivated: win.openRecordDialog(backend.selectedRecordIndex)
@@ -596,6 +733,8 @@ ApplicationWindow {
         }
 
         RowLayout {
+            id: workspaceRow
+            visible: !backend.locked
             anchors.fill: parent
             spacing: 0
 
@@ -643,7 +782,7 @@ ApplicationWindow {
                             radius: Math.min(4, theme.radius)
                             color: dbHover.hovered ? win.surfaceButtonHover : win.surfaceButton
                             border.width: 1
-                            border.color: win.borderDefault
+                            border.color: backend.encrypted ? theme.accent : win.borderDefault
 
                             Label {
                                 id: dbLabel
@@ -659,6 +798,77 @@ ApplicationWindow {
                             }
                             HoverHandler { id: dbHover; cursorShape: Qt.PointingHandCursor }
                             TapHandler { onTapped: backend.openDatabaseDialog() }
+                        }
+                    }
+
+                    // Password Protection & Lock controls
+                    RowLayout {
+                        Layout.fillWidth: true
+                        spacing: 6
+
+                        Rectangle {
+                            id: passwordSettingsBtn
+                            objectName: backend.encrypted ? "passwordSettingsBtn" : "protectDbBtn"
+                            Layout.fillWidth: true
+                            Layout.preferredHeight: 28
+                            radius: Math.min(4, theme.radius)
+                            color: pwdBtnHover.hovered ? win.surfaceButtonHover : win.surfaceButton
+                            border.width: 1
+                            border.color: backend.encrypted ? theme.accent : win.borderDefault
+
+                            RowLayout {
+                                anchors.centerIn: parent
+                                width: Math.min(implicitWidth, parent.width - 14)
+                                spacing: 6
+
+                                LockIcon {
+                                    locked: backend.encrypted
+                                    size: 12
+                                    color: backend.encrypted ? theme.accent : win.textMuted
+                                }
+                                Label {
+                                    Layout.fillWidth: true
+                                    text: backend.encrypted ? qsTr("Password") : qsTr("Protect database")
+                                    color: backend.encrypted ? win.textPrimary : win.textSecondary
+                                    font.pixelSize: 11
+                                    font.weight: backend.encrypted ? Font.DemiBold : Font.Normal
+                                    elide: Text.ElideRight
+                                }
+                            }
+                            HoverHandler { id: pwdBtnHover; cursorShape: Qt.PointingHandCursor }
+                            TapHandler { onTapped: win.openPasswordDialog() }
+                        }
+
+                        Rectangle {
+                            id: lockNowBtn
+                            objectName: "lockNowBtn"
+                            visible: backend.encrypted
+                            Layout.preferredHeight: 28
+                            Layout.preferredWidth: lockNowRow.implicitWidth + 16
+                            radius: Math.min(4, theme.radius)
+                            color: lockNowHover.hovered ? win.surfaceButtonHover : win.surfaceButton
+                            border.width: 1
+                            border.color: win.borderDefault
+
+                            RowLayout {
+                                id: lockNowRow
+                                anchors.centerIn: parent
+                                spacing: 5
+
+                                LockIcon {
+                                    locked: true
+                                    size: 11
+                                    color: win.textPrimary
+                                }
+                                Label {
+                                    text: qsTr("Lock")
+                                    color: win.textPrimary
+                                    font.pixelSize: 11
+                                    font.weight: Font.DemiBold
+                                }
+                            }
+                            HoverHandler { id: lockNowHover; cursorShape: Qt.PointingHandCursor }
+                            TapHandler { onTapped: backend.lock() }
                         }
                     }
 
@@ -4086,6 +4296,8 @@ ApplicationWindow {
                             { keys: "I", action: qsTr("Import CSV into a table") },
                             { keys: "E", action: qsTr("Export current table to CSV") },
                             { keys: "O", action: qsTr("Open a SQLite database file") },
+                            { keys: "P", action: qsTr("Password & auto-lock settings") },
+                            { keys: "L", action: qsTr("Lock database") },
                             { keys: "Ctrl+Z", action: qsTr("Undo (Ctrl+Shift+Z redo)") },
                             { keys: "?", action: qsTr("Show keyboard shortcuts") },
                             { keys: "Q", action: qsTr("Quit") }
@@ -4108,6 +4320,625 @@ ApplicationWindow {
                                 color: win.textSecondary
                                 font.pixelSize: 13
                             }
+                        }
+                    }
+                }
+            }
+        }
+
+        // --- Password & Auto-Lock Dialog ---
+        Rectangle {
+            id: passwordDialogOverlay
+            objectName: "passwordDialogOverlay"
+            visible: win.passwordDialogVisible
+            anchors.fill: parent
+            color: win.scrimColor
+            z: 160
+
+            MouseArea {
+                anchors.fill: parent
+                hoverEnabled: true
+                preventStealing: true
+                onClicked: win.closePasswordDialog()
+            }
+
+            DialogPanel {
+                id: passwordDialogPanel
+                objectName: "passwordDialogPanel"
+                anchors.centerIn: parent
+                width: Math.min(460, parent.width - 48)
+                height: Math.min(parent.height - 48, passwordDialogCol.implicitHeight + 44)
+
+                MouseArea {
+                    anchors.fill: parent
+                    onClicked: (mouse) => { mouse.accepted = true }
+                }
+
+                ColumnLayout {
+                    id: passwordDialogCol
+                    anchors.fill: parent
+                    anchors.margins: 22
+                    spacing: 14
+
+                    // Header row
+                    RowLayout {
+                        Layout.fillWidth: true
+                        spacing: 10
+
+                        Rectangle {
+                            Layout.preferredWidth: 32
+                            Layout.preferredHeight: 32
+                            radius: Math.min(6, theme.radius)
+                            color: win.mixColor(win.surfaceCard, theme.accent, theme.light ? 0.14 : 0.20)
+                            border.width: 1
+                            border.color: theme.accent
+
+                            LockIcon {
+                                anchors.centerIn: parent
+                                locked: backend.encrypted
+                                size: 15
+                                color: theme.accent
+                            }
+                        }
+
+                        ColumnLayout {
+                            Layout.fillWidth: true
+                            spacing: 2
+
+                            Label {
+                                Layout.fillWidth: true
+                                text: backend.encrypted ? qsTr("Database password") : qsTr("Protect database")
+                                color: win.textPrimary
+                                font.pixelSize: 16
+                                font.weight: Font.DemiBold
+                                elide: Text.ElideRight
+                            }
+
+                            Label {
+                                Layout.fillWidth: true
+                                text: backend.databaseName
+                                color: win.textMuted
+                                font.pixelSize: 11
+                                elide: Text.ElideMiddle
+                            }
+                        }
+
+                        Rectangle {
+                            Layout.preferredWidth: 28
+                            Layout.preferredHeight: 28
+                            radius: Math.min(4, theme.radius)
+                            color: pwdCloseHover.hovered ? win.surfaceButtonHover : "transparent"
+
+                            Label {
+                                anchors.centerIn: parent
+                                text: "×"
+                                color: win.textSecondary
+                                font.pixelSize: 16
+                            }
+                            HoverHandler { id: pwdCloseHover; cursorShape: Qt.PointingHandCursor }
+                            TapHandler { onTapped: win.closePasswordDialog() }
+                        }
+                    }
+
+                    // Mode tabs when already encrypted
+                    RowLayout {
+                        visible: backend.encrypted
+                        Layout.fillWidth: true
+                        spacing: 6
+
+                        Rectangle {
+                            objectName: "changePasswordTab"
+                            Layout.fillWidth: true
+                            Layout.preferredHeight: 32
+                            radius: Math.min(4, theme.radius)
+                            readonly property bool active: win.passwordDialogTab === 0
+                            color: active ? theme.accent : win.surfaceButton
+                            border.width: 1
+                            border.color: active ? theme.accent : win.borderDefault
+
+                            Label {
+                                anchors.centerIn: parent
+                                text: qsTr("Change password")
+                                color: parent.active ? theme.accentForeground : win.textPrimary
+                                font.pixelSize: 12
+                                font.weight: parent.active ? Font.DemiBold : Font.Normal
+                                elide: Text.ElideRight
+                            }
+                            HoverHandler { cursorShape: Qt.PointingHandCursor }
+                            TapHandler {
+                                onTapped: {
+                                    win.passwordDialogTab = 0
+                                    win.passwordDialogError = ""
+                                    currentPasswordInput.forceActiveFocus()
+                                }
+                            }
+                        }
+
+                        Rectangle {
+                            objectName: "removePasswordTab"
+                            Layout.fillWidth: true
+                            Layout.preferredHeight: 32
+                            radius: Math.min(4, theme.radius)
+                            readonly property bool active: win.passwordDialogTab === 1
+                            color: active ? win.dangerBg : win.surfaceButton
+                            border.width: 1
+                            border.color: active ? win.dangerBorder : win.borderDefault
+
+                            Label {
+                                anchors.centerIn: parent
+                                text: qsTr("Remove password")
+                                color: parent.active ? win.dangerText : win.textPrimary
+                                font.pixelSize: 12
+                                font.weight: parent.active ? Font.DemiBold : Font.Normal
+                                elide: Text.ElideRight
+                            }
+                            HoverHandler { cursorShape: Qt.PointingHandCursor }
+                            TapHandler {
+                                onTapped: {
+                                    win.passwordDialogTab = 1
+                                    win.passwordDialogError = ""
+                                    currentPasswordInput.forceActiveFocus()
+                                }
+                            }
+                        }
+                    }
+
+                    // Description
+                    Label {
+                        Layout.fillWidth: true
+                        text: !backend.encrypted
+                            ? qsTr("Encrypt this database file with a password. All tables, records, images, and attached files become unreadable without it.")
+                            : (win.passwordDialogTab === 0
+                                ? qsTr("Re-encrypt this database file with a new password.")
+                                : qsTr("Decrypt this database file on disk so it opens without a password."))
+                        color: (backend.encrypted && win.passwordDialogTab === 1) ? win.dangerText : win.textSecondary
+                        font.pixelSize: 12
+                        wrapMode: Text.Wrap
+                    }
+
+                    // Current password field (encrypted mode only)
+                    Rectangle {
+                        visible: backend.encrypted
+                        Layout.fillWidth: true
+                        Layout.preferredHeight: 38
+                        radius: Math.min(4, theme.radius)
+                        color: win.surfaceInput
+                        border.width: currentPasswordInput.activeFocus ? 2 : 1
+                        border.color: currentPasswordInput.activeFocus ? theme.accent : win.borderDefault
+
+                        TextInput {
+                            id: currentPasswordInput
+                            objectName: "currentPasswordInput"
+                            anchors.fill: parent
+                            anchors.leftMargin: 10
+                            anchors.rightMargin: 10
+                            verticalAlignment: TextInput.AlignVCenter
+                            color: win.textPrimary
+                            font.pixelSize: 13
+                            echoMode: win.showPasswords ? TextInput.Normal : TextInput.Password
+                            passwordCharacter: "•"
+                            clip: true
+                            selectByMouse: true
+                            KeyNavigation.tab: win.passwordDialogTab === 0 ? newPasswordInput : passwordDialogSubmitBtn
+                            onAccepted: {
+                                if (win.passwordDialogTab === 0)
+                                    newPasswordInput.forceActiveFocus()
+                                else
+                                    win.submitPasswordDialog()
+                            }
+
+                            Label {
+                                visible: currentPasswordInput.text.length === 0
+                                anchors.fill: parent
+                                verticalAlignment: Text.AlignVCenter
+                                text: qsTr("Current password")
+                                color: win.textSubtle
+                                font.pixelSize: 13
+                                elide: Text.ElideRight
+                            }
+                        }
+                    }
+
+                    // New password field
+                    Rectangle {
+                        visible: !backend.encrypted || win.passwordDialogTab === 0
+                        Layout.fillWidth: true
+                        Layout.preferredHeight: 38
+                        radius: Math.min(4, theme.radius)
+                        color: win.surfaceInput
+                        border.width: newPasswordInput.activeFocus ? 2 : 1
+                        border.color: newPasswordInput.activeFocus ? theme.accent : win.borderDefault
+
+                        TextInput {
+                            id: newPasswordInput
+                            objectName: "newPasswordInput"
+                            anchors.fill: parent
+                            anchors.leftMargin: 10
+                            anchors.rightMargin: 10
+                            verticalAlignment: TextInput.AlignVCenter
+                            color: win.textPrimary
+                            font.pixelSize: 13
+                            echoMode: win.showPasswords ? TextInput.Normal : TextInput.Password
+                            passwordCharacter: "•"
+                            clip: true
+                            selectByMouse: true
+                            KeyNavigation.tab: confirmPasswordInput
+                            onAccepted: confirmPasswordInput.forceActiveFocus()
+
+                            Label {
+                                visible: newPasswordInput.text.length === 0
+                                anchors.fill: parent
+                                verticalAlignment: Text.AlignVCenter
+                                text: qsTr("New password")
+                                color: win.textSubtle
+                                font.pixelSize: 13
+                                elide: Text.ElideRight
+                            }
+                        }
+                    }
+
+                    // Confirm password field
+                    Rectangle {
+                        visible: !backend.encrypted || win.passwordDialogTab === 0
+                        Layout.fillWidth: true
+                        Layout.preferredHeight: 38
+                        radius: Math.min(4, theme.radius)
+                        color: win.surfaceInput
+                        border.width: confirmPasswordInput.activeFocus ? 2 : 1
+                        border.color: confirmPasswordInput.activeFocus ? theme.accent : win.borderDefault
+
+                        TextInput {
+                            id: confirmPasswordInput
+                            objectName: "confirmPasswordInput"
+                            anchors.fill: parent
+                            anchors.leftMargin: 10
+                            anchors.rightMargin: 10
+                            verticalAlignment: TextInput.AlignVCenter
+                            color: win.textPrimary
+                            font.pixelSize: 13
+                            echoMode: win.showPasswords ? TextInput.Normal : TextInput.Password
+                            passwordCharacter: "•"
+                            clip: true
+                            selectByMouse: true
+                            onAccepted: win.submitPasswordDialog()
+
+                            Label {
+                                visible: confirmPasswordInput.text.length === 0
+                                anchors.fill: parent
+                                verticalAlignment: Text.AlignVCenter
+                                text: qsTr("Confirm password")
+                                color: win.textSubtle
+                                font.pixelSize: 13
+                                elide: Text.ElideRight
+                            }
+                        }
+                    }
+
+                    // Show passwords toggle
+                    RowLayout {
+                        Layout.fillWidth: true
+                        spacing: 8
+
+                        Rectangle {
+                            Layout.preferredWidth: 16
+                            Layout.preferredHeight: 16
+                            radius: Math.min(3, theme.radius)
+                            color: win.showPasswords ? theme.accent : win.surfaceInput
+                            border.width: 1
+                            border.color: win.showPasswords ? theme.accent : win.borderStrong
+
+                            Label {
+                                visible: win.showPasswords
+                                anchors.centerIn: parent
+                                text: "✓"
+                                color: theme.accentForeground
+                                font.pixelSize: 11
+                                font.weight: Font.Bold
+                            }
+                            HoverHandler { cursorShape: Qt.PointingHandCursor }
+                            TapHandler { onTapped: win.showPasswords = !win.showPasswords }
+                        }
+
+                        Label {
+                            text: qsTr("Show passwords")
+                            color: win.textSecondary
+                            font.pixelSize: 12
+                            HoverHandler { cursorShape: Qt.PointingHandCursor }
+                            TapHandler { onTapped: win.showPasswords = !win.showPasswords }
+                        }
+
+                        Item { Layout.fillWidth: true }
+                    }
+
+                    // Auto-lock timeout selector
+                    ColumnLayout {
+                        visible: !backend.encrypted || win.passwordDialogTab === 0
+                        Layout.fillWidth: true
+                        spacing: 6
+
+                        Label {
+                            Layout.fillWidth: true
+                            text: qsTr("Auto-lock after inactivity")
+                            color: win.textMuted
+                            font.pixelSize: 12
+                            font.weight: Font.DemiBold
+                        }
+
+                        Flow {
+                            Layout.fillWidth: true
+                            spacing: 6
+
+                            Repeater {
+                                model: [0, 1, 5, 15, 30]
+
+                                Rectangle {
+                                    required property int modelData
+                                    objectName: "autoLockChip_" + modelData
+                                    height: 28
+                                    width: autoLockLbl.implicitWidth + 18
+                                    radius: Math.min(4, theme.radius)
+                                    readonly property bool active: backend.autoLockMinutes === modelData
+                                    color: active ? theme.accent : win.surfaceButton
+                                    border.width: 1
+                                    border.color: active ? theme.accent : win.borderDefault
+
+                                    Label {
+                                        id: autoLockLbl
+                                        anchors.centerIn: parent
+                                        text: {
+                                            var _ = translator.language
+                                            return parent.modelData === 0
+                                                ? qsTr("Off")
+                                                : qsTr("%n min", "", parent.modelData)
+                                        }
+                                        color: parent.active ? theme.accentForeground : win.textPrimary
+                                        font.pixelSize: 12
+                                        font.weight: parent.active ? Font.DemiBold : Font.Normal
+                                    }
+                                    HoverHandler { cursorShape: Qt.PointingHandCursor }
+                                    TapHandler { onTapped: backend.autoLockMinutes = modelData }
+                                }
+                            }
+                        }
+                    }
+
+                    // Validation / backend error box
+                    Rectangle {
+                        visible: win.passwordDialogError !== ""
+                        Layout.fillWidth: true
+                        Layout.preferredHeight: pwdErrLabel.implicitHeight + 14
+                        radius: Math.min(4, theme.radius)
+                        color: win.dangerBg
+                        border.width: 1
+                        border.color: win.dangerBorder
+
+                        Label {
+                            id: pwdErrLabel
+                            anchors.fill: parent
+                            anchors.margins: 7
+                            text: win.passwordDialogError
+                            color: win.dangerText
+                            font.pixelSize: 12
+                            wrapMode: Text.Wrap
+                        }
+                    }
+
+                    // Dialog buttons
+                    RowLayout {
+                        Layout.fillWidth: true
+                        spacing: 10
+
+                        Item { Layout.fillWidth: true }
+
+                        DialogButton {
+                            text: qsTr("Cancel")
+                            onClicked: win.closePasswordDialog()
+                        }
+
+                        DialogButton {
+                            id: passwordDialogSubmitBtn
+                            objectName: "passwordDialogSubmitBtn"
+                            primary: true
+                            text: !backend.encrypted
+                                ? qsTr("Encrypt database")
+                                : (win.passwordDialogTab === 0 ? qsTr("Update password") : qsTr("Remove password"))
+                            onClicked: win.submitPasswordDialog()
+                        }
+                    }
+                }
+            }
+        }
+
+        // --- Full-Window Lock Screen Overlay ---
+        Rectangle {
+            id: unlockOverlay
+            objectName: "unlockOverlay"
+            visible: backend.locked
+            anchors.fill: parent
+            color: win.surfaceBase
+            z: 200
+
+            MouseArea {
+                anchors.fill: parent
+                hoverEnabled: true
+                preventStealing: true
+                onPressed: (mouse) => { mouse.accepted = true }
+            }
+
+            DialogPanel {
+                id: unlockPanel
+                objectName: "unlockPanel"
+                anchors.centerIn: parent
+                width: Math.min(430, parent.width - 48)
+                height: Math.min(parent.height - 48, unlockCol.implicitHeight + 52)
+
+                ColumnLayout {
+                    id: unlockCol
+                    anchors.fill: parent
+                    anchors.margins: 26
+                    spacing: 14
+
+                    // Lock badge
+                    Rectangle {
+                        Layout.alignment: Qt.AlignHCenter
+                        Layout.preferredWidth: 54
+                        Layout.preferredHeight: 54
+                        radius: Math.min(10, theme.radius > 0 ? theme.radius + 4 : 0)
+                        color: win.mixColor(win.surfaceCard, theme.accent, theme.light ? 0.14 : 0.20)
+                        border.width: 1
+                        border.color: theme.accent
+
+                        LockIcon {
+                            anchors.centerIn: parent
+                            locked: true
+                            size: 26
+                            color: theme.accent
+                        }
+                    }
+
+                    Label {
+                        Layout.fillWidth: true
+                        horizontalAlignment: Text.AlignHCenter
+                        text: qsTr("Database locked")
+                        color: win.textPrimary
+                        font.pixelSize: 20
+                        font.weight: Font.DemiBold
+                    }
+
+                    // Database filename pill
+                    Rectangle {
+                        Layout.alignment: Qt.AlignHCenter
+                        Layout.preferredHeight: 24
+                        Layout.preferredWidth: Math.min(unlockPanel.width - 60, unlockDbLbl.implicitWidth + 18)
+                        radius: Math.min(4, theme.radius)
+                        color: win.surfaceButton
+                        border.width: 1
+                        border.color: win.borderDefault
+
+                        Label {
+                            id: unlockDbLbl
+                            anchors.fill: parent
+                            anchors.leftMargin: 9
+                            anchors.rightMargin: 9
+                            horizontalAlignment: Text.AlignHCenter
+                            verticalAlignment: Text.AlignVCenter
+                            text: backend.databaseName
+                            color: win.textSecondary
+                            font.pixelSize: 11
+                            elide: Text.ElideMiddle
+                        }
+                    }
+
+                    Label {
+                        Layout.fillWidth: true
+                        horizontalAlignment: Text.AlignHCenter
+                        text: backend.lockNotice !== ""
+                            ? backend.lockNotice
+                            : qsTr("Enter your password to unlock this database.")
+                        color: win.textSecondary
+                        font.pixelSize: 13
+                        wrapMode: Text.Wrap
+                    }
+
+                    // Password input box with inline Show/Hide toggle
+                    Rectangle {
+                        Layout.fillWidth: true
+                        Layout.preferredHeight: 40
+                        radius: Math.min(4, theme.radius)
+                        color: win.surfaceInput
+                        border.width: unlockPasswordInput.activeFocus ? 2 : 1
+                        border.color: unlockPasswordInput.activeFocus ? theme.accent : win.borderDefault
+
+                        RowLayout {
+                            anchors.fill: parent
+                            anchors.leftMargin: 10
+                            anchors.rightMargin: 6
+                            spacing: 6
+
+                            TextInput {
+                                id: unlockPasswordInput
+                                objectName: "unlockPasswordInput"
+                                Layout.fillWidth: true
+                                Layout.fillHeight: true
+                                verticalAlignment: TextInput.AlignVCenter
+                                color: win.textPrimary
+                                font.pixelSize: 14
+                                echoMode: win.showUnlockPassword ? TextInput.Normal : TextInput.Password
+                                passwordCharacter: "•"
+                                clip: true
+                                selectByMouse: true
+                                onAccepted: win.submitUnlock()
+
+                                Label {
+                                    visible: unlockPasswordInput.text.length === 0
+                                    anchors.fill: parent
+                                    verticalAlignment: Text.AlignVCenter
+                                    text: qsTr("Password")
+                                    color: win.textSubtle
+                                    font.pixelSize: 13
+                                    elide: Text.ElideRight
+                                }
+                            }
+
+                            Rectangle {
+                                Layout.preferredHeight: 26
+                                Layout.preferredWidth: toggleUnlockVisLbl.implicitWidth + 14
+                                radius: Math.min(4, theme.radius)
+                                color: toggleUnlockHover.hovered ? win.surfaceButtonHover : win.surfaceButton
+
+                                Label {
+                                    id: toggleUnlockVisLbl
+                                    anchors.centerIn: parent
+                                    text: win.showUnlockPassword ? qsTr("Hide") : qsTr("Show")
+                                    color: win.textSecondary
+                                    font.pixelSize: 11
+                                }
+                                HoverHandler { id: toggleUnlockHover; cursorShape: Qt.PointingHandCursor }
+                                TapHandler { onTapped: win.showUnlockPassword = !win.showUnlockPassword }
+                            }
+                        }
+                    }
+
+                    // Unlock error banner
+                    Rectangle {
+                        visible: backend.errorMessage !== ""
+                        Layout.fillWidth: true
+                        Layout.preferredHeight: unlockErrLabel.implicitHeight + 14
+                        radius: Math.min(4, theme.radius)
+                        color: win.dangerBg
+                        border.width: 1
+                        border.color: win.dangerBorder
+
+                        Label {
+                            id: unlockErrLabel
+                            anchors.fill: parent
+                            anchors.margins: 7
+                            horizontalAlignment: Text.AlignHCenter
+                            text: backend.errorMessage
+                            color: win.dangerText
+                            font.pixelSize: 12
+                            wrapMode: Text.Wrap
+                        }
+                    }
+
+                    // Buttons
+                    RowLayout {
+                        Layout.fillWidth: true
+                        spacing: 10
+
+                        DialogButton {
+                            text: qsTr("Open another…")
+                            onClicked: backend.openDatabaseDialog()
+                        }
+
+                        Item { Layout.fillWidth: true }
+
+                        DialogButton {
+                            id: unlockSubmitBtn
+                            objectName: "unlockSubmitBtn"
+                            primary: true
+                            text: qsTr("Unlock")
+                            onClicked: win.submitUnlock()
                         }
                     }
                 }
