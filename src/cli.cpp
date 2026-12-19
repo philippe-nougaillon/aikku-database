@@ -87,7 +87,7 @@ int run(const QStringList &args) {
     }
 
     if (cmd == QLatin1String("--version") || cmd == QLatin1String("-v")) {
-        QTextStream(stdout) << "aikku-database 0.2.0\n";
+        QTextStream(stdout) << "aikku-database 0.2.1\n";
         return 0;
     }
 

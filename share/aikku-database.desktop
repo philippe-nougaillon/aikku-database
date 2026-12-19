@@ -9,5 +9,5 @@ Comment[fr]=Gestionnaire de tables et collections sur mesure SQLite
 Exec=aikku-database %f
 Icon=aikku-database
 Terminal=false
-Categories=Utility;Database;Office;
+Categories=Office;Database;
 StartupWMClass=aikku-database

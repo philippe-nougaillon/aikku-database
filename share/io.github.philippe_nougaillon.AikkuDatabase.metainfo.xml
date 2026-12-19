@@ -31,33 +31,52 @@
     </ul>
   </description>
 
+  <branding>
+    <color type="primary" scheme_preference="light">#dbeafe</color>
+    <color type="primary" scheme_preference="dark">#1e3a5f</color>
+  </branding>
+
   <screenshots>
     <screenshot type="default">
       <caption>Inventory collection with embedded images, status badges, formulas, and totals</caption>
-      <image>https://raw.githubusercontent.com/philippe-nougaillon/aikku-database/main/screenshot.png</image>
+      <image>https://raw.githubusercontent.com/philippe-nougaillon/aikku-database/v0.2.0/screenshot.png</image>
     </screenshot>
     <screenshot>
       <caption>Password protection and idle auto-lock settings</caption>
-      <image>https://raw.githubusercontent.com/philippe-nougaillon/aikku-database/main/screenshots/password-protection.png</image>
+      <image>https://raw.githubusercontent.com/philippe-nougaillon/aikku-database/v0.2.0/screenshots/password-protection.png</image>
     </screenshot>
     <screenshot>
       <caption>Locked database screen requiring password to unlock</caption>
-      <image>https://raw.githubusercontent.com/philippe-nougaillon/aikku-database/main/screenshots/database-locked.png</image>
+      <image>https://raw.githubusercontent.com/philippe-nougaillon/aikku-database/v0.2.0/screenshots/database-locked.png</image>
     </screenshot>
   </screenshots>
 
   <url type="homepage">https://github.com/philippe-nougaillon/aikku-database</url>
   <url type="bugtracker">https://github.com/philippe-nougaillon/aikku-database/issues</url>
+  <url type="vcs-browser">https://github.com/philippe-nougaillon/aikku-database</url>
 
   <categories>
-    <category>Utility</category>
-    <category>Database</category>
     <category>Office</category>
+    <category>Database</category>
   </categories>
+
+  <supports>
+    <control>pointing</control>
+    <control>keyboard</control>
+  </supports>
+
+  <requires>
+    <display_length compare="ge">768</display_length>
+  </requires>
 
   <content_rating type="oars-1.1" />
 
   <releases>
+    <release version="0.2.1" date="2026-12-19">
+      <description>
+        <p>Polished AppStream metadata, branding colors, pinned screenshots, and desktop categories for Flathub submission.</p>
+      </description>
+    </release>
     <release version="0.2.0" date="2026-12-19">
       <description>
         <p>Added per-database libsodium password encryption with instant lock and idle auto-lock, Flatpak packaging, and automatic non-Omarchy desktop locale and light/dark theme fallbacks.</p>
