@@ -58,9 +58,14 @@
   <content_rating type="oars-1.1" />
 
   <releases>
-    <release version="0.1.0" date="2026-12-19">
+    <release version="0.2.0" date="2026-12-19">
       <description>
-        <p>Initial release with custom SQLite tables, embedded media, sample collections, CSV import/export, and per-database libsodium password encryption with idle auto-lock.</p>
+        <p>Added per-database libsodium password encryption with instant lock and idle auto-lock, Flatpak packaging, and automatic non-Omarchy desktop locale and light/dark theme fallbacks.</p>
+      </description>
+    </release>
+    <release version="0.1.0" date="2026-12-09">
+      <description>
+        <p>Initial release with custom SQLite tables, typed attributes, embedded images and files, sample collections, and CSV import/export.</p>
       </description>
     </release>
   </releases>
