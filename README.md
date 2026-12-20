@@ -100,6 +100,14 @@ aikku-database skill [install]
 - **Omarchy**: Follows the active `colors.toml` palette (light and dark), Hyprland window rounding via its event socket, and `~/.config/omarchy/language` live.
 - **GNOME, KDE Plasma, COSMIC & other Linux desktops**: Automatically follows your system locale (`LANG`, with all 50 languages built in) and listens live to the XDG desktop portal (`org.freedesktop.appearance`) for light/dark mode and desktop accent color. File pickers use the standard `xdg-desktop-portal` chooser.
 
+## Languages
+
+`aikku-database` ships with built-in translations for all **50 languages** supported by Omarchy Linux, including CLDR plural rules, localized number/date formatting, and full right-to-left (RTL) layout mirroring for Arabic, Hebrew, Persian, and Urdu:
+
+> Arabic (`ar`), Bengali (`bn`), Bulgarian (`bg`), Catalan (`ca`), Chinese Simplified (`zh-CN`), Chinese Traditional (`zh-TW`), Croatian (`hr`), Czech (`cs`), Danish (`da`), Dutch (`nl`), English (`en`), Estonian (`et`), Filipino (`fil`), Finnish (`fi`), French (`fr`), German (`de`), Greek (`el`), Hebrew (`he`), Hindi (`hi`), Hungarian (`hu`), Icelandic (`is`), Indonesian (`id`), Irish (`ga`), Italian (`it`), Japanese (`ja`), Korean (`ko`), Latvian (`lv`), Lithuanian (`lt`), Malay (`ms`), Norwegian (`no`), Persian (`fa`), Polish (`pl`), Portuguese — Brazil (`pt-BR`), Portuguese — Portugal (`pt`), Romanian (`ro`), Russian (`ru`), Serbian (`sr`), Sinhala (`si`), Slovak (`sk`), Slovenian (`sl`), Spanish — Mexico (`es-MX`), Swahili (`sw`), Swedish (`sv`), Tamil (`ta`), Thai (`th`), Turkish (`tr`), Ukrainian (`uk`), Urdu (`ur`), Uzbek (`uz`), Vietnamese (`vi`).
+
+On **Omarchy**, changing the language under **Setup → Region → Language** updates the window live without restarting. On other Linux desktops, the app automatically selects the matching language from your system locale (`LANG`).
+
 ## Build, Test & Install
 
 ### Flatpak (Ubuntu, Fedora, Mint, SteamOS & other Linux distros)
