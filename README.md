@@ -17,7 +17,7 @@ A keyboard-first custom SQLite tables and collections manager for Linux (Omarchy
 - **CSV Import & Export**: Import CSV files into a new table (auto-detecting `Text`, `Number`, `Date`, and `Yes / No` columns) or export any table to CSV.
 - **Single SQLite Database**: Stores all tables, fields, values, and embedded image/file blobs in `~/.local/share/aikku-database/aikku-database.sqlite` (or any `.sqlite` file passed on the command line or opened via the XDG desktop portal).
 - **Password Encryption & Auto-Lock**: Optionally encrypt any `.sqlite` database file at rest with `libsodium` (Argon2id key derivation + XChaCha20-Poly1305 authenticated encryption), leaving all tables, records, images, and attachments unreadable without your password. Set, change, or remove a password per database (`P`), lock on demand (`L`), and auto-lock after configurable inactivity (default 5 minutes).
-- **Omarchy & Cross-Distro Linux Native**: On Omarchy, follows the full Omarchy theme palette (light and dark), Hyprland window rounding via its event socket, and system language live (English, French, Danish). On other Linux desktops (GNOME, KDE Plasma, COSMIC, etc.), automatically follows your system locale and XDG desktop portal light/dark & accent color preferences.
+- **Omarchy & Cross-Distro Linux Native**: On Omarchy, follows the full Omarchy theme palette (light and dark), Hyprland window rounding via its event socket, and all 50 Omarchy system languages live (including right-to-left layouts for Arabic, Hebrew, Persian, and Urdu). On other Linux desktops (GNOME, KDE Plasma, COSMIC, etc.), automatically follows your system locale and XDG desktop portal light/dark & accent color preferences.
 
 ## Sample Collections
 
@@ -98,7 +98,7 @@ aikku-database skill [install]
 `aikku-database` runs natively on both Omarchy and standard Linux desktops (Wayland or X11) with no hard dependency on Omarchy or Hyprland:
 
 - **Omarchy**: Follows the active `colors.toml` palette (light and dark), Hyprland window rounding via its event socket, and `~/.config/omarchy/language` live.
-- **GNOME, KDE Plasma, COSMIC & other Linux desktops**: Automatically follows your system locale (`LANG`, with English, French, and Danish built in) and listens live to the XDG desktop portal (`org.freedesktop.appearance`) for light/dark mode and desktop accent color. File pickers use the standard `xdg-desktop-portal` chooser.
+- **GNOME, KDE Plasma, COSMIC & other Linux desktops**: Automatically follows your system locale (`LANG`, with all 50 languages built in) and listens live to the XDG desktop portal (`org.freedesktop.appearance`) for light/dark mode and desktop accent color. File pickers use the standard `xdg-desktop-portal` chooser.
 
 ## Build, Test & Install
 

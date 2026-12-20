@@ -696,6 +696,8 @@ private slots:
         QStringList problems;
         for (const QFileInfo &file : QDir(folder).entryInfoList({"*.json"}, QDir::Files)) {
             const QString code = file.completeBaseName();
+            if (!QFile::exists(":/i18n/" + code + ".json"))
+                problems << code + ": missing from resources.qrc (:/i18n/" + code + ".json)";
             const QJsonObject catalog = readCatalog(file.filePath());
             if (catalog.isEmpty())
                 problems << code + ": not a JSON object, or empty";

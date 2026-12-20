@@ -6,8 +6,55 @@
 
   <name>Aikku Database</name>
   <summary>Custom SQLite tables and collections manager</summary>
-  <summary xml:lang="fr">Gestionnaire de tables et collections sur mesure SQLite</summary>
+  <summary xml:lang="ar">مدير جداول ومجموعات SQLite مخصصة</summary>
+  <summary xml:lang="bg">Мениджър за персонализирани SQLite таблици и колекции</summary>
+  <summary xml:lang="bn">কাস্টম SQLite টেবিল ও সংগ্রহ ব্যবস্থাপক</summary>
+  <summary xml:lang="ca">Gestor personalitzat de taules i col·leccions SQLite</summary>
+  <summary xml:lang="cs">Správce vlastních SQLite tabulek a kolekcí</summary>
   <summary xml:lang="da">Brugerdefinerede SQLite-tabeller og samlinger</summary>
+  <summary xml:lang="de">Verwaltung für eigene SQLite-Tabellen und Sammlungen</summary>
+  <summary xml:lang="el">Διαχειριστής προσαρμοσμένων πινάκων και συλλογών SQLite</summary>
+  <summary xml:lang="es-MX">Gestor de tablas y colecciones SQLite personalizadas</summary>
+  <summary xml:lang="et">Kohandatud SQLite tabelite ja kogude haldur</summary>
+  <summary xml:lang="fa">مدیریت جدول‌ها و مجموعه‌های سفارشی SQLite</summary>
+  <summary xml:lang="fi">Mukautettujen SQLite-taulujen ja -kokoelmien hallinta</summary>
+  <summary xml:lang="fil">Tagapamahala ng mga pasadyang talahanayan at koleksyon ng SQLite</summary>
+  <summary xml:lang="fr">Gestionnaire de tables et collections sur mesure SQLite</summary>
+  <summary xml:lang="ga">Bainisteoir táblaí agus bailiúchán saincheaptha SQLite</summary>
+  <summary xml:lang="he">מנהל טבלאות SQLite ואוספים בהתאמה אישית</summary>
+  <summary xml:lang="hi">कस्टम SQLite तालिका और संग्रह प्रबंधक</summary>
+  <summary xml:lang="hr">Upravitelj prilagođenih SQLite tablica i zbirki</summary>
+  <summary xml:lang="hu">Egyéni SQLite-táblák és gyűjtemények kezelője</summary>
+  <summary xml:lang="id">Pengelola tabel dan koleksi SQLite kustom</summary>
+  <summary xml:lang="is">Sérsniðinn stjórnandi fyrir SQLite-töflur og söfn</summary>
+  <summary xml:lang="it">Gestore di tabelle e raccolte SQLite personalizzate</summary>
+  <summary xml:lang="ja">カスタムSQLiteテーブル・コレクション管理ツール</summary>
+  <summary xml:lang="ko">사용자 정의 SQLite 테이블 및 컬렉션 관리자</summary>
+  <summary xml:lang="lt">Pasirinktinių SQLite lentelių ir rinkinių tvarkyklė</summary>
+  <summary xml:lang="lv">Pielāgotu SQLite tabulu un kolekciju pārvaldnieks</summary>
+  <summary xml:lang="ms">Pengurus jadual dan koleksi SQLite tersuai</summary>
+  <summary xml:lang="nb">Administrasjon av egendefinerte SQLite-tabeller og samlinger</summary>
+  <summary xml:lang="nl">Beheerder voor aangepaste SQLite-tabellen en collecties</summary>
+  <summary xml:lang="pl">Menedżer własnych tabel i kolekcji SQLite</summary>
+  <summary xml:lang="pt">Gestor personalizado de tabelas e coleções SQLite</summary>
+  <summary xml:lang="pt-BR">Gerenciador personalizado de tabelas e coleções SQLite</summary>
+  <summary xml:lang="ro">Manager de tabele și colecții SQLite personalizate</summary>
+  <summary xml:lang="ru">Менеджер пользовательских таблиц и коллекций SQLite</summary>
+  <summary xml:lang="si">අභිරුචි SQLite වගු සහ එකතු කළමනාකරු</summary>
+  <summary xml:lang="sk">Správca vlastných tabuliek a kolekcií SQLite</summary>
+  <summary xml:lang="sl">Upravljalnik tabel in zbirk SQLite po meri</summary>
+  <summary xml:lang="sr">Менаџер прилагођених SQLite табела и колекција</summary>
+  <summary xml:lang="sv">Hanterare för anpassade SQLite-tabeller och samlingar</summary>
+  <summary xml:lang="sw">Kisimamizi maalum cha majedwali na mikusanyiko ya SQLite</summary>
+  <summary xml:lang="ta">தனிப்பயன் SQLite அட்டவணைகள் மற்றும் தொகுப்பு மேலாளர்</summary>
+  <summary xml:lang="th">เครื่องมือจัดการตารางและคอลเล็กชัน SQLite แบบกำหนดเอง</summary>
+  <summary xml:lang="tr">Özel SQLite tabloları ve koleksiyon yöneticisi</summary>
+  <summary xml:lang="uk">Менеджер власних таблиць і колекцій SQLite</summary>
+  <summary xml:lang="ur">کسٹم SQLite ٹیبلز اور مجموعوں کا مینیجر</summary>
+  <summary xml:lang="uz">Maxsus SQLite jadvallari va toʻplamlari boshqaruvchisi</summary>
+  <summary xml:lang="vi">Trình quản lý bảng và bộ sưu tập SQLite tùy chỉnh</summary>
+  <summary xml:lang="zh-CN">自定义 SQLite 数据表与集合管理器</summary>
+  <summary xml:lang="zh-TW">自訂 SQLite 資料表與集合管理工具</summary>
 
   <developer id="io.github.philippe_nougaillon">
     <name>Philippe Nougaillon</name>
