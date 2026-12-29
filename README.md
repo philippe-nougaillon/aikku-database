@@ -1,6 +1,6 @@
 # Aikku Database
 
-A keyboard-first custom SQLite tables and collections manager for Linux (Omarchy, GNOME, KDE Plasma, and other desktops), inspired by [Aikku Access](https://github.com/philippe-nougaillon/aikku-access). Model tables, define typed attributes and relations, attach embedded images and files, enter and edit records through dynamically generated forms, search and filter, compute formulas and footer aggregations, protect databases with password encryption, and import or export CSV collections.
+A keyboard-first custom SQLite tables and collections manager for Linux (Omarchy, GNOME, KDE Plasma, and other desktops), inspired by [Aikku Access](https://github.com/philippe-nougaillon/aikku-access). Model tables, define typed attributes and relations, attach embedded images and files, enter and edit records through dynamically generated forms, search and filter, compute formulas and footer aggregations, print formatted record lists or PDF reports, protect databases with password encryption, and import or export CSV collections.
 
 ![Aikku Database — Inventory Sample Table](screenshot.png)
 
@@ -48,6 +48,18 @@ Click **Sample table** (or **Load sample** when empty) to choose from 8 ready-ma
 | ![Projects Sample Collection](screenshots/projects-table.png) | ![Bank Balance Sample Collection](screenshots/bank-balance.png) |
 | **Password Protection & Auto-Lock Settings** | **Locked Database Unlock Screen** |
 | ![Password Protection & Auto-Lock Settings](screenshots/password-protection.png) | ![Locked Database Unlock Screen](screenshots/database-locked.png) |
+| **Print Records Dialog (Live WYSIWYG Preview)** | **Formatted Print / PDF Output (Selected Records & Totals)** |
+| ![Print Records Dialog](screenshots/print-dialog.png) | ![Formatted Print / PDF Output](screenshots/print-table-pdf.png) |
+
+## Printing & PDF Reports
+
+Select any subset of records in the current table and print a clean, publication-ready list directly to a printer or save it as a PDF:
+
+- **Multi-Record Selection**: Check individual rows using the leftmost checkbox column (or press `S` on the focused row), toggle all visible rows with the header checkbox (or `Ctrl+A`), or clear the selection from the `N selected ×` pill in the filter bar. The **Print** toolbar button shows the selected count (`Print (N)`).
+- **Flexible Scope**: Press `Ctrl+P` (or click **Print**) to print **Selected records** (default when rows are checked), **Filtered records** / **All table records** (respecting your active search, filters, and sort order), or just the **Current record (#X)**.
+- **Two Clean Presentations**: Switch between a crisp **Table list** (repeating column headers across pages, zebra striping, wrapped cells, embedded image thumbnails, colored status pills, star ratings, right-aligned numbers/Euros/formulas, and a bold `∑` totals row) and **Record cards** (2-column bordered cards with header status badge, photo thumbnail, and aligned attribute rows).
+- **Live WYSIWYG Preview & Page Setup**: Preview every page before printing (`Left` / `Right` to flip pages) with the exact same C++ renderer used for final output. Choose **Auto**, **Portrait**, or **Landscape** orientation, **A4** or **US Letter** paper, and toggle images, recomputed `Sum` / `Avg` totals (calculated strictly over the printed records), and record numbers.
+- **Native Desktop Printing & Atomic PDF Export**: **Print…** hands off to the system print dialog over `org.freedesktop.portal.Print` (native on Omarchy, GNOME, KDE Plasma, and Flatpak), and **Save PDF…** writes a 300 DPI vector PDF atomically via `QSaveFile`.
 
 ## Password Protection & Encryption
 
@@ -81,6 +93,7 @@ Any `.sqlite` database can be encrypted at rest independently so its tables, rec
 | `L` | Lock the current encrypted database |
 | `Ctrl+Z` / `Ctrl+Shift+Z` | Undo / Redo |
 | `+` / `-` / `0` | Zoom in / out / reset in the image preview lightbox |
+| `Left` / `Right` | Previous / next page inside the Print preview dialog |
 | `Esc` | Close the active preview, dialog, or clear search |
 | `?` | Show keyboard shortcuts overlay |
 | `Q` / `Ctrl+Q` | Quit (asks first if a form has unsaved changes; `Ctrl+Q` also works when locked) |
@@ -103,7 +116,7 @@ aikku-database skill [install]
 `aikku-database` runs natively on both Omarchy and standard Linux desktops (Wayland or X11) with no hard dependency on Omarchy or Hyprland:
 
 - **Omarchy**: Follows the active `colors.toml` palette (light and dark), Hyprland window rounding via its event socket, and `~/.config/omarchy/language` live.
-- **GNOME, KDE Plasma, COSMIC & other Linux desktops**: Automatically follows your system locale (`LANG`, with all 50 languages built in) and listens live to the XDG desktop portal (`org.freedesktop.appearance`) for light/dark mode and desktop accent color. File pickers use the standard `xdg-desktop-portal` chooser.
+- **GNOME, KDE Plasma, COSMIC & other Linux desktops**: Automatically follows your system locale (`LANG`, with all 50 languages built in) and listens live to the XDG desktop portal (`org.freedesktop.appearance`) for light/dark mode and desktop accent color. File pickers and printing use the standard `xdg-desktop-portal` (`FileChooser` and `Print`) interfaces.
 
 ## Languages
 
