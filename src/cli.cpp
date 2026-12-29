@@ -32,6 +32,7 @@ by default) and can import/export CSV files without needing a display.
 - `aikku-database check [--db <path>] [--password-env <VAR>] [--json]` — Validate tables, required fields, and formulas.
 - `aikku-database import <file.csv> [--table <name>] [--db <path>] [--password-env <VAR>] [--json]` — Import a CSV file into a new or existing table.
 - `aikku-database export <table-name> <output.csv> [--db <path>] [--password-env <VAR>] [--json]` — Export a table to CSV.
+- `aikku-database print <table-name> <output.pdf> [--records 1,2,3] [--layout table|cards] [--orientation auto|portrait|landscape] [--paper a4|letter] [--db <path>] [--password-env <VAR>] [--json]` — Render a formatted PDF report of table records.
 - `aikku-database open [database.sqlite|file.csv]` — Open the desktop GUI.
 )SKILL";
 
@@ -62,6 +63,7 @@ bool isHeadlessCommand(int argc, char *argv[]) {
            first == QLatin1String("check") ||
            first == QLatin1String("import") ||
            first == QLatin1String("export") ||
+           first == QLatin1String("print") ||
            first == QLatin1String("skill") ||
            first == QLatin1String("help") ||
            first == QLatin1String("--help") ||
@@ -101,6 +103,7 @@ int run(const QStringList &args) {
             << "  check [--db <path>] [--password-env <VAR>] [--json]         Check required fields and formulas\n"
             << "  import <csv> [--db <path>] [--password-env <VAR>] [--json]  Import a CSV file as a table\n"
             << "  export <table> <csv> [--db <path>] [--password-env <VAR>]   Export a table to CSV\n"
+            << "  print <table> <pdf> [--records 1,2] [--layout table|cards]  Render a formatted PDF report\n"
             << "  skill [install]                                             Print or install the agent skill\n";
         return 0;
     }
@@ -300,6 +303,89 @@ int run(const QStringList &args) {
                              {QStringLiteral("table"), backend.currentTableName()},
                              {QStringLiteral("output"), QFileInfo(outPath).absoluteFilePath()},
                              {QStringLiteral("records"), backend.recordCount()}};
+            QTextStream(stdout) << QString::fromUtf8(QJsonDocument(root).toJson(QJsonDocument::Compact)) << "\n";
+        } else {
+            QTextStream(stdout) << backend.noticeMessage() << "\n";
+        }
+        return 0;
+    }
+
+    if (cmd == QLatin1String("print")) {
+        QStringList positional;
+        QString layoutMode = QStringLiteral("table");
+        QString orientation = QStringLiteral("auto");
+        QString paperSize = backend.defaultPaperSize();
+        QString recordsArg;
+        bool includeImages = true;
+        bool includeFooter = true;
+        bool includeRecordNumbers = true;
+
+        for (int i = 2; i < args.size(); ++i) {
+            const QString a = args.at(i);
+            if ((a == QLatin1String("--db") || a == QLatin1String("--password-env")) && i + 1 < args.size()) {
+                ++i;
+            } else if (a == QLatin1String("--layout") && i + 1 < args.size()) {
+                layoutMode = args.at(++i);
+            } else if (a == QLatin1String("--orientation") && i + 1 < args.size()) {
+                orientation = args.at(++i);
+            } else if (a == QLatin1String("--paper") && i + 1 < args.size()) {
+                paperSize = args.at(++i);
+            } else if (a == QLatin1String("--records") && i + 1 < args.size()) {
+                recordsArg = args.at(++i);
+            } else if (a == QLatin1String("--no-images")) {
+                includeImages = false;
+            } else if (a == QLatin1String("--no-footer")) {
+                includeFooter = false;
+            } else if (a == QLatin1String("--no-numbers")) {
+                includeRecordNumbers = false;
+            } else if (!a.startsWith(QLatin1String("--"))) {
+                positional.append(a);
+            }
+        }
+        if (positional.size() < 2) {
+            printError(QStringLiteral("Usage: aikku-database print <table-name> <output.pdf> [--records 1,2] [--layout table|cards] [--orientation auto|portrait|landscape] [--paper a4|letter] [--db <path>] [--json]"), json);
+            return 1;
+        }
+        const QString tableName = positional.at(0);
+        const QString outPath = positional.at(1);
+        int foundId = 0;
+        for (const QVariant &tv : backend.tables()) {
+            const QVariantMap m = tv.toMap();
+            if (m.value(QStringLiteral("name")).toString().compare(tableName, Qt::CaseInsensitive) == 0) {
+                foundId = m.value(QStringLiteral("id")).toInt();
+                break;
+            }
+        }
+        if (foundId <= 0) {
+            printError(QStringLiteral("Table \"%1\" not found.").arg(tableName), json);
+            return 1;
+        }
+        backend.selectTable(foundId);
+
+        QString scope = QStringLiteral("filtered");
+        if (!recordsArg.trimmed().isEmpty()) {
+            scope = QStringLiteral("selected");
+            for (const QString &part : recordsArg.split(QLatin1Char(','), Qt::SkipEmptyParts)) {
+                bool ok = false;
+                const int recIdx = part.trimmed().toInt(&ok);
+                if (ok && recIdx > 0)
+                    backend.setRecordChecked(recIdx, true);
+            }
+        }
+
+        if (!backend.exportPrintPdf(outPath, scope, layoutMode, orientation, paperSize,
+                                    includeImages, includeFooter, includeRecordNumbers,
+                                    QColor(QStringLiteral("#2563eb")))) {
+            printError(backend.errorMessage(), json);
+            return 1;
+        }
+        if (json) {
+            QJsonObject root{{QStringLiteral("ok"), true},
+                             {QStringLiteral("table"), backend.currentTableName()},
+                             {QStringLiteral("output"), QFileInfo(outPath).absoluteFilePath()},
+                             {QStringLiteral("records"), scope == QLatin1String("selected")
+                                                             ? backend.checkedRecordCount()
+                                                             : backend.recordCount()}};
             QTextStream(stdout) << QString::fromUtf8(QJsonDocument(root).toJson(QJsonDocument::Compact)) << "\n";
         } else {
             QTextStream(stdout) << backend.noticeMessage() << "\n";

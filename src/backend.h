@@ -1,11 +1,13 @@
 #pragma once
 
+#include <QColor>
 #include <QElapsedTimer>
 #include <QHash>
 #include <QImage>
 #include <QList>
 #include <QMutex>
 #include <QObject>
+#include <QSet>
 #include <QSqlDatabase>
 #include <QStringList>
 #include <QTemporaryDir>
@@ -16,8 +18,10 @@
 #include <memory>
 
 #include "dbcrypto.h"
+#include "recordprinter.h"
 
 class FilePicker;
+class PrintService;
 
 class Backend : public QObject {
     Q_OBJECT
@@ -43,6 +47,8 @@ class Backend : public QObject {
     Q_PROPERTY(int totalRecordCount READ totalRecordCount NOTIFY recordsChanged)
     Q_PROPERTY(int selectedRowIndex READ selectedRowIndex WRITE setSelectedRowIndex NOTIFY selectedRowIndexChanged)
     Q_PROPERTY(int selectedRecordIndex READ selectedRecordIndex NOTIFY selectedRowIndexChanged)
+    Q_PROPERTY(int checkedRecordCount READ checkedRecordCount NOTIFY checkedRecordsChanged)
+    Q_PROPERTY(bool allVisibleChecked READ allVisibleChecked NOTIFY checkedRecordsChanged)
     Q_PROPERTY(QString searchText READ searchText WRITE setSearchText NOTIFY filtersChanged)
     Q_PROPERTY(bool hasActiveFilters READ hasActiveFilters NOTIFY filtersChanged)
     Q_PROPERTY(int sortFieldId READ sortFieldId NOTIFY sortChanged)
@@ -56,7 +62,8 @@ class Backend : public QObject {
     Q_PROPERTY(double busyProgress READ busyProgress NOTIFY busyChanged)
 
 public:
-    explicit Backend(const QString &databasePath = {}, FilePicker *filePicker = nullptr, QObject *parent = nullptr);
+    explicit Backend(const QString &databasePath = {}, FilePicker *filePicker = nullptr,
+                     PrintService *printService = nullptr, QObject *parent = nullptr);
     ~Backend() override;
 
     QString databasePath() const { return m_databasePath; }
@@ -88,6 +95,8 @@ public:
     int selectedRowIndex() const { return m_selectedRowIndex; }
     void setSelectedRowIndex(int index);
     int selectedRecordIndex() const;
+    int checkedRecordCount() const;
+    bool allVisibleChecked() const;
 
     QString searchText() const { return m_searchText; }
     void setSearchText(const QString &text);
@@ -129,10 +138,39 @@ public:
     Q_INVOKABLE bool moveField(int fieldId, int delta);
     Q_INVOKABLE QVariantMap fieldDetails(int fieldId) const;
 
-    // Record (row) management
+    // Record (row) management & multi-selection
     Q_INVOKABLE int saveRecord(int recordIndex, const QVariantMap &fieldValues);
     Q_INVOKABLE bool deleteRecord(int recordIndex);
     Q_INVOKABLE QVariantMap recordValues(int recordIndex) const;
+    Q_INVOKABLE bool isRecordChecked(int recordIndex) const;
+    Q_INVOKABLE void toggleRecordChecked(int recordIndex);
+    Q_INVOKABLE void setRecordChecked(int recordIndex, bool checked);
+    Q_INVOKABLE void toggleAllVisibleChecked();
+    Q_INVOKABLE void clearCheckedRecords();
+
+    // Printing & PDF export
+    Q_INVOKABLE QString defaultPaperSize() const;
+    Q_INVOKABLE bool exportPrintPdf(const QString &filePath, const QString &scope,
+                                    const QString &layoutMode, const QString &orientation,
+                                    const QString &paperSize, bool includeImages,
+                                    bool includeFooter, bool includeRecordNumbers,
+                                    const QColor &accentColor);
+    Q_INVOKABLE void savePrintPdfDialog(const QString &scope, const QString &layoutMode,
+                                        const QString &orientation, const QString &paperSize,
+                                        bool includeImages, bool includeFooter,
+                                        bool includeRecordNumbers, const QColor &accentColor);
+    Q_INVOKABLE void printRecordsDialog(const QString &scope, const QString &layoutMode,
+                                        const QString &orientation, const QString &paperSize,
+                                        bool includeImages, bool includeFooter,
+                                        bool includeRecordNumbers, const QColor &accentColor);
+    RecordPrinter::PrintJob buildPrintJob(const QString &scope, bool includeImages) const;
+    static RecordPrinter::PrintOptions makePrintOptions(const QString &layoutMode,
+                                                        const QString &orientation,
+                                                        const QString &paperSize,
+                                                        bool includeImages,
+                                                        bool includeFooter,
+                                                        bool includeRecordNumbers,
+                                                        const QColor &accentColor);
 
     // Filtering and sorting
     Q_INVOKABLE void setFieldFilter(int fieldId, const QString &value);
@@ -199,6 +237,7 @@ signals:
     void fieldsChanged();
     void recordsChanged();
     void selectedRowIndexChanged();
+    void checkedRecordsChanged();
     void filtersChanged();
     void sortChanged();
     void undoStackChanged();
@@ -283,10 +322,13 @@ private:
     QElapsedTimer m_lastActivityClock;
     int m_imageGeneration = 0;
     FilePicker *m_filePicker = nullptr;
+    PrintService *m_printService = nullptr;
     int m_pendingImportTableId = 0;
     int m_pendingImageFieldId = 0;
     int m_pendingFileFieldId = 0;
     QString m_pendingSaveBlobRef;
+    QString m_pendingPdfScope;
+    RecordPrinter::PrintOptions m_pendingPdfOptions;
 
     QVariantList m_tables;
     int m_currentTableId = 0;
@@ -298,6 +340,7 @@ private:
     QVariantList m_records;
     int m_totalRecordCount = 0;
     int m_selectedRowIndex = -1;
+    QSet<int> m_checkedRecordIndices;
 
     QString m_searchText;
     QHash<int, QString> m_fieldFilters;

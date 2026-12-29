@@ -10,6 +10,7 @@
 #include <QFileInfo>
 #include <QFont>
 #include <QFontMetrics>
+#include <QGuiApplication>
 #include <QImageReader>
 #include <QLocale>
 #include <QMimeDatabase>
@@ -27,6 +28,7 @@
 #include <cmath>
 
 #include "filepicker.h"
+#include "printservice.h"
 
 namespace {
 std::atomic<int> s_connectionCounter{0};
@@ -199,10 +201,12 @@ bool parseDoubleFlexible(const QString &text, double *out = nullptr) {
 }
 } // namespace
 
-Backend::Backend(const QString &databasePath, FilePicker *filePicker, QObject *parent)
+Backend::Backend(const QString &databasePath, FilePicker *filePicker,
+                 PrintService *printService, QObject *parent)
     : QObject(parent),
       m_connectionName(QStringLiteral("aikku_sql_%1").arg(++s_connectionCounter)),
-      m_filePicker(filePicker) {
+      m_filePicker(filePicker),
+      m_printService(printService) {
     if (m_filePicker) {
         connect(m_filePicker, &FilePicker::csvOpenSelected, this, [this](const QUrl &url) {
             importCsvFile(url.toLocalFile(), m_pendingImportTableId);
@@ -238,7 +242,32 @@ Backend::Backend(const QString &databasePath, FilePicker *filePicker, QObject *p
                 return;
             saveBlobToFile(ref, url.toLocalFile());
         });
+        connect(m_filePicker, &FilePicker::pdfSaveSelected, this, [this](const QUrl &url) {
+            const QString local = url.toLocalFile();
+            if (local.isEmpty())
+                return;
+            const QString scope = m_pendingPdfScope;
+            const RecordPrinter::PrintOptions opts = m_pendingPdfOptions;
+            const RecordPrinter::PrintJob job = buildPrintJob(scope, opts.includeImages);
+            if (job.records.isEmpty()) {
+                setError(tr("No records selected to print."));
+                return;
+            }
+            QString err;
+            if (!RecordPrinter::renderToPdf(job, opts, local, &err)) {
+                setError(err.isEmpty() ? tr("Could not write PDF file.") : err);
+                return;
+            }
+            setNotice(tr("Saved PDF to %1.").arg(QFileInfo(local).fileName()));
+        });
         connect(m_filePicker, &FilePicker::failed, this, &Backend::setError);
+    }
+
+    if (m_printService) {
+        connect(m_printService, &PrintService::printSucceeded, this, [this](const QString &title) {
+            setNotice(tr("Sent \"%1\" to printer.").arg(title));
+        });
+        connect(m_printService, &PrintService::failed, this, &Backend::setError);
     }
 
     m_idleTimer.setSingleShot(true);
@@ -524,6 +553,7 @@ void Backend::clearInMemoryData() {
     m_records.clear();
     m_totalRecordCount = 0;
     m_selectedRowIndex = -1;
+    m_checkedRecordIndices.clear();
     m_searchText.clear();
     m_fieldFilters.clear();
     m_dateFilters.clear();
@@ -986,9 +1016,11 @@ void Backend::reloadFieldsAndRecords() {
         m_totalRecordCount = 0;
         m_hasFooterRow = false;
         m_selectedRowIndex = -1;
+        m_checkedRecordIndices.clear();
         emit fieldsChanged();
         emit recordsChanged();
         emit selectedRowIndexChanged();
+        emit checkedRecordsChanged();
         return;
     }
 
@@ -1527,6 +1559,10 @@ void Backend::reloadFieldsAndRecords() {
         nextRecords.append(rowMap);
     }
 
+    // Drop any checked record indices that no longer exist in this table.
+    const QSet<int> existingSet(allRecordIndices.cbegin(), allRecordIndices.cend());
+    m_checkedRecordIndices.intersect(existingSet);
+
     m_fields = nextFields;
     m_records = nextRecords;
     if (m_records.isEmpty())
@@ -1537,6 +1573,7 @@ void Backend::reloadFieldsAndRecords() {
     emit fieldsChanged();
     emit recordsChanged();
     emit selectedRowIndexChanged();
+    emit checkedRecordsChanged();
 }
 
 QVariantList Backend::filterableFields() const {
@@ -1699,11 +1736,13 @@ void Backend::selectTable(int tableId) {
             m_searchText.clear();
             m_fieldFilters.clear();
             m_dateFilters.clear();
+            m_checkedRecordIndices.clear();
             m_sortFieldId = 0;
             m_sortAscending = !m_currentTableLifo;
             emit currentTableChanged();
             emit filtersChanged();
             emit sortChanged();
+            emit checkedRecordsChanged();
             reloadFieldsAndRecords();
             return;
         }
@@ -2919,6 +2958,306 @@ void Backend::exportCsvDialog() {
     safeName.replace(QRegularExpression(QStringLiteral("[^A-Za-z0-9_-]+")), QStringLiteral("_"));
     const QString suggested = folder + QStringLiteral("/Export_%1.csv").arg(safeName.isEmpty() ? QStringLiteral("Table") : safeName);
     m_filePicker->exportCsv(QUrl::fromLocalFile(suggested));
+}
+
+int Backend::checkedRecordCount() const {
+    if (m_checkedRecordIndices.isEmpty() || m_records.isEmpty())
+        return 0;
+    int count = 0;
+    for (const QVariant &rv : m_records) {
+        const int recIdx = rv.toMap().value(QStringLiteral("recordIndex")).toInt();
+        if (m_checkedRecordIndices.contains(recIdx))
+            ++count;
+    }
+    return count;
+}
+
+bool Backend::allVisibleChecked() const {
+    return !m_records.isEmpty() && checkedRecordCount() == m_records.size();
+}
+
+bool Backend::isRecordChecked(int recordIndex) const {
+    return m_checkedRecordIndices.contains(recordIndex);
+}
+
+void Backend::toggleRecordChecked(int recordIndex) {
+    if (recordIndex <= 0)
+        return;
+    if (m_checkedRecordIndices.contains(recordIndex))
+        m_checkedRecordIndices.remove(recordIndex);
+    else
+        m_checkedRecordIndices.insert(recordIndex);
+    emit checkedRecordsChanged();
+}
+
+void Backend::setRecordChecked(int recordIndex, bool checked) {
+    if (recordIndex <= 0)
+        return;
+    const bool currently = m_checkedRecordIndices.contains(recordIndex);
+    if (currently == checked)
+        return;
+    if (checked)
+        m_checkedRecordIndices.insert(recordIndex);
+    else
+        m_checkedRecordIndices.remove(recordIndex);
+    emit checkedRecordsChanged();
+}
+
+void Backend::toggleAllVisibleChecked() {
+    if (m_records.isEmpty())
+        return;
+    if (allVisibleChecked()) {
+        for (const QVariant &rv : m_records)
+            m_checkedRecordIndices.remove(rv.toMap().value(QStringLiteral("recordIndex")).toInt());
+    } else {
+        for (const QVariant &rv : m_records)
+            m_checkedRecordIndices.insert(rv.toMap().value(QStringLiteral("recordIndex")).toInt());
+    }
+    emit checkedRecordsChanged();
+}
+
+void Backend::clearCheckedRecords() {
+    if (m_checkedRecordIndices.isEmpty())
+        return;
+    m_checkedRecordIndices.clear();
+    emit checkedRecordsChanged();
+}
+
+QString Backend::defaultPaperSize() const {
+    return RecordPrinter::defaultPaperSizeForLocale() == RecordPrinter::PaperSize::Letter
+               ? QStringLiteral("letter")
+               : QStringLiteral("a4");
+}
+
+RecordPrinter::PrintOptions Backend::makePrintOptions(const QString &layoutMode,
+                                                      const QString &orientation,
+                                                      const QString &paperSize,
+                                                      bool includeImages,
+                                                      bool includeFooter,
+                                                      bool includeRecordNumbers,
+                                                      const QColor &accentColor) {
+    RecordPrinter::PrintOptions opts;
+    opts.layoutMode = (layoutMode.compare(QLatin1String("cards"), Qt::CaseInsensitive) == 0)
+                          ? RecordPrinter::LayoutMode::Cards
+                          : RecordPrinter::LayoutMode::Table;
+    if (orientation.compare(QLatin1String("portrait"), Qt::CaseInsensitive) == 0)
+        opts.orientation = RecordPrinter::Orientation::Portrait;
+    else if (orientation.compare(QLatin1String("landscape"), Qt::CaseInsensitive) == 0)
+        opts.orientation = RecordPrinter::Orientation::Landscape;
+    else
+        opts.orientation = RecordPrinter::Orientation::Auto;
+
+    opts.paperSize = (paperSize.compare(QLatin1String("letter"), Qt::CaseInsensitive) == 0)
+                         ? RecordPrinter::PaperSize::Letter
+                         : RecordPrinter::PaperSize::A4;
+    opts.includeImages = includeImages;
+    opts.includeFooter = includeFooter;
+    opts.includeRecordNumbers = includeRecordNumbers;
+    if (accentColor.isValid())
+        opts.accentColor = accentColor;
+    return opts;
+}
+
+RecordPrinter::PrintJob Backend::buildPrintJob(const QString &scope, bool includeImages) const {
+    RecordPrinter::PrintJob job;
+    job.tableName = m_currentTableName;
+    job.databaseName = databaseName();
+    job.generatedAt = QLocale().toString(QDateTime::currentDateTime(), QLocale::ShortFormat);
+    job.rightToLeft = (QGuiApplication::layoutDirection() == Qt::RightToLeft);
+
+    // 1. Copy field definitions.
+    for (const QVariant &fv : m_fields) {
+        const QVariantMap fmap = fv.toMap();
+        RecordPrinter::PrintField pf;
+        pf.id = fmap.value(QStringLiteral("id")).toInt();
+        pf.name = fmap.value(QStringLiteral("name")).toString();
+        pf.datatype = fmap.value(QStringLiteral("datatype")).toString();
+        pf.operation = fmap.value(QStringLiteral("operation")).toString();
+        pf.contentWidth = fmap.value(QStringLiteral("contentWidth"), 120).toInt();
+        job.fields.append(pf);
+    }
+
+    // 2. Choose records matching scope while preserving current table sort order.
+    const int focusedRecIdx = selectedRecordIndex();
+    const QString normScope = scope.trimmed().toLower();
+
+    QSet<int> neededBlobIds;
+    for (const QVariant &rv : m_records) {
+        const QVariantMap rmap = rv.toMap();
+        const int recIdx = rmap.value(QStringLiteral("recordIndex")).toInt();
+
+        if (normScope == QLatin1String("selected")) {
+            if (!m_checkedRecordIndices.contains(recIdx))
+                continue;
+        } else if (normScope == QLatin1String("focused")) {
+            if (recIdx != focusedRecIdx)
+                continue;
+        }
+
+        RecordPrinter::PrintRecord pr;
+        pr.recordIndex = recIdx;
+        pr.updatedAt = rmap.value(QStringLiteral("updatedAt")).toString();
+
+        const QVariantList cells = rmap.value(QStringLiteral("cells")).toList();
+        for (const QVariant &cv : cells) {
+            const QVariantMap cmap = cv.toMap();
+            RecordPrinter::PrintCell pc;
+            pc.datatype = cmap.value(QStringLiteral("datatype")).toString();
+            pc.rawValue = cmap.value(QStringLiteral("rawValue")).toString();
+            pc.isNumeric = cmap.value(QStringLiteral("isNumeric")).toBool();
+            pc.numericValue = cmap.value(QStringLiteral("numericValue")).toDouble();
+            pc.badgeColor = cmap.value(QStringLiteral("badgeColor")).toString();
+            pc.fileName = cmap.value(QStringLiteral("fileName")).toString();
+            pc.fileExt = cmap.value(QStringLiteral("fileExt")).toString();
+            if (pc.datatype == QLatin1String("Image")) {
+                const int blobId = parseBlobId(pc.rawValue);
+                if (blobId > 0) {
+                    pc.imageBlobId = blobId;
+                    if (includeImages)
+                        neededBlobIds.insert(blobId);
+                }
+            }
+            pr.cells.append(pc);
+        }
+        job.records.append(pr);
+    }
+
+    // 3. Recompute footer aggregations strictly over the printed records so totals match what's on paper.
+    job.hasFooterRow = false;
+    for (int fi = 0; fi < job.fields.size(); ++fi) {
+        RecordPrinter::PrintField &pf = job.fields[fi];
+        const bool isNumField = (pf.datatype == QLatin1String("Number") ||
+                                 pf.datatype == QLatin1String("Euros") ||
+                                 pf.datatype == QLatin1String("Formula") ||
+                                 pf.datatype == QLatin1String("Stars"));
+        if (!isNumField || (pf.operation != QLatin1String("Sum") && pf.operation != QLatin1String("Average")))
+            continue;
+        double sum = 0.0;
+        int numCount = 0;
+        for (const RecordPrinter::PrintRecord &pr : job.records) {
+            if (fi < pr.cells.size() && pr.cells.at(fi).isNumeric) {
+                sum += pr.cells.at(fi).numericValue;
+                ++numCount;
+            }
+        }
+        pf.hasFooter = true;
+        pf.footerValue = (pf.operation == QLatin1String("Average") && numCount > 0)
+                             ? (sum / numCount)
+                             : sum;
+        job.hasFooterRow = true;
+    }
+
+    // 4. Load embedded image thumbnails once per unique blob ID.
+    if (includeImages && !neededBlobIds.isEmpty()) {
+        for (int blobId : neededBlobIds) {
+            const QImage img = loadBlobImage(blobId);
+            if (!img.isNull())
+                job.blobImages.insert(blobId, img.scaled(240, 240, Qt::KeepAspectRatio, Qt::SmoothTransformation));
+        }
+    }
+
+    // 5. Build descriptive scope & filter subtitle.
+    const int printedCount = job.records.size();
+    if (normScope == QLatin1String("selected")) {
+        job.scopeLabel = tr("%n selected records", "", printedCount);
+    } else if (normScope == QLatin1String("focused") && printedCount == 1) {
+        job.scopeLabel = tr("Record #%1").arg(job.records.first().recordIndex);
+    } else {
+        job.scopeLabel = tr("%n records", "", printedCount);
+    }
+
+    QStringList filterParts;
+    if (!m_searchText.trimmed().isEmpty())
+        filterParts.append(tr("Search: \"%1\"").arg(m_searchText.trimmed()));
+    for (const RecordPrinter::PrintField &pf : job.fields) {
+        const QString fv = m_fieldFilters.value(pf.id).trimmed();
+        if (!fv.isEmpty())
+            filterParts.append(pf.name + QStringLiteral(": ") + fv);
+        const auto dp = m_dateFilters.value(pf.id);
+        if (!dp.first.trimmed().isEmpty() || !dp.second.trimmed().isEmpty()) {
+            filterParts.append(pf.name + QStringLiteral(": ") +
+                               (dp.first.trimmed().isEmpty() ? QStringLiteral("…") : dp.first.trimmed()) +
+                               QStringLiteral(" – ") +
+                               (dp.second.trimmed().isEmpty() ? QStringLiteral("…") : dp.second.trimmed()));
+        }
+    }
+    job.filterSummary = filterParts.join(QStringLiteral(" · "));
+
+    return job;
+}
+
+bool Backend::exportPrintPdf(const QString &filePath, const QString &scope,
+                             const QString &layoutMode, const QString &orientation,
+                             const QString &paperSize, bool includeImages,
+                             bool includeFooter, bool includeRecordNumbers,
+                             const QColor &accentColor) {
+    clearMessages();
+    if (m_currentTableId <= 0) {
+        setError(tr("Select a table to print first."));
+        return false;
+    }
+    const RecordPrinter::PrintOptions opts = makePrintOptions(
+        layoutMode, orientation, paperSize, includeImages, includeFooter, includeRecordNumbers, accentColor);
+    const RecordPrinter::PrintJob job = buildPrintJob(scope, opts.includeImages);
+    if (job.records.isEmpty()) {
+        setError(tr("No records selected to print."));
+        return false;
+    }
+    QString err;
+    if (!RecordPrinter::renderToPdf(job, opts, filePath, &err)) {
+        setError(err.isEmpty() ? tr("Could not write PDF file.") : err);
+        return false;
+    }
+    setNotice(tr("Saved PDF to %1.").arg(QFileInfo(filePath).fileName()));
+    return true;
+}
+
+void Backend::savePrintPdfDialog(const QString &scope, const QString &layoutMode,
+                                 const QString &orientation, const QString &paperSize,
+                                 bool includeImages, bool includeFooter,
+                                 bool includeRecordNumbers, const QColor &accentColor) {
+    clearMessages();
+    if (!m_filePicker) {
+        setError(tr("No file picker is configured."));
+        return;
+    }
+    if (m_currentTableId <= 0) {
+        setError(tr("Select a table to print first."));
+        return;
+    }
+    m_pendingPdfScope = scope;
+    m_pendingPdfOptions = makePrintOptions(
+        layoutMode, orientation, paperSize, includeImages, includeFooter, includeRecordNumbers, accentColor);
+
+    const QString docs = QStandardPaths::writableLocation(QStandardPaths::DocumentsLocation);
+    const QString folder = QDir(docs).exists() ? docs : QDir::homePath();
+    QString safeName = m_currentTableName;
+    safeName.replace(QRegularExpression(QStringLiteral("[^A-Za-z0-9_-]+")), QStringLiteral("_"));
+    const QString suggested = folder + QStringLiteral("/%1.pdf").arg(safeName.isEmpty() ? QStringLiteral("Records") : safeName);
+    m_filePicker->savePdf(QUrl::fromLocalFile(suggested));
+}
+
+void Backend::printRecordsDialog(const QString &scope, const QString &layoutMode,
+                                 const QString &orientation, const QString &paperSize,
+                                 bool includeImages, bool includeFooter,
+                                 bool includeRecordNumbers, const QColor &accentColor) {
+    clearMessages();
+    if (!m_printService) {
+        setError(tr("No print service is configured."));
+        return;
+    }
+    if (m_currentTableId <= 0) {
+        setError(tr("Select a table to print first."));
+        return;
+    }
+    const RecordPrinter::PrintOptions opts = makePrintOptions(
+        layoutMode, orientation, paperSize, includeImages, includeFooter, includeRecordNumbers, accentColor);
+    const RecordPrinter::PrintJob job = buildPrintJob(scope, opts.includeImages);
+    if (job.records.isEmpty()) {
+        setError(tr("No records selected to print."));
+        return;
+    }
+    m_printService->printDocument(m_currentTableName, job, opts);
 }
 
 bool Backend::handleDroppedUrls(const QList<QUrl> &urls) {

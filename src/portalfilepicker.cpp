@@ -126,6 +126,23 @@ PortalFileFilters imageFilters() {
     };
 }
 
+PortalFileFilter pdfFilter() {
+    return {
+        QCoreApplication::translate("PortalFilePicker", "PDF documents"),
+        {
+            {1, QStringLiteral("application/pdf")},
+            {0, QStringLiteral("*.pdf")},
+        },
+    };
+}
+
+PortalFileFilters pdfFilters() {
+    return {
+        pdfFilter(),
+        {QCoreApplication::translate("PortalFilePicker", "All files"), {{0, QStringLiteral("*")}}},
+    };
+}
+
 PortalFileFilter allFilesFilter() {
     return {
         QCoreApplication::translate("PortalFilePicker", "All files"),
@@ -263,6 +280,20 @@ void PortalFilePicker::saveAttachment(const QUrl &suggestedUrl) {
     requestFile(QStringLiteral("SaveFile"), tr("Save Attached File"), options, Action::SaveAttachment);
 }
 
+void PortalFilePicker::savePdf(const QUrl &suggestedUrl) {
+    const QFileInfo target(suggestedUrl.toLocalFile());
+
+    QVariantMap options;
+    options.insert(QStringLiteral("accept_label"), tr("Save PDF"));
+    options.insert(QStringLiteral("modal"), true);
+    options.insert(QStringLiteral("current_folder"), portalPathBytes(target.absolutePath()));
+    options.insert(QStringLiteral("current_name"), target.fileName());
+    options.insert(QStringLiteral("filters"), QVariant::fromValue(pdfFilters()));
+    options.insert(QStringLiteral("current_filter"), QVariant::fromValue(pdfFilter()));
+
+    requestFile(QStringLiteral("SaveFile"), tr("Save Print as PDF"), options, Action::SavePdf);
+}
+
 bool PortalFilePicker::connectToRequestPath(const QString &path) {
     m_pendingPath = path;
     return QDBusConnection::sessionBus().connect(
@@ -369,6 +400,8 @@ void PortalFilePicker::handleResponse(uint response, const QVariantMap &results)
         emit attachmentOpenSelected(url);
     } else if (action == Action::SaveAttachment) {
         emit attachmentSaveSelected(url);
+    } else if (action == Action::SavePdf) {
+        emit pdfSaveSelected(url);
     }
 }
 

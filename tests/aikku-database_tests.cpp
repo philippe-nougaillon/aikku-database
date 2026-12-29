@@ -20,6 +20,9 @@
 #include "blobimageprovider.h"
 #include "dbcrypto.h"
 #include "filepicker.h"
+#include "printpreviewitem.h"
+#include "printservice.h"
+#include "recordprinter.h"
 #include "theme.h"
 #include "translator.h"
 
@@ -35,6 +38,7 @@ public:
     QUrl nextImageOpenUrl;
     QUrl nextAttachmentOpenUrl;
     QUrl nextAttachmentSaveUrl;
+    QUrl nextPdfSaveUrl;
 
     void openCsv() override {
         if (nextCsvOpenUrl.isValid())
@@ -58,6 +62,31 @@ public:
     void saveAttachment(const QUrl &suggestedUrl) override {
         emit attachmentSaveSelected(nextAttachmentSaveUrl.isValid() ? nextAttachmentSaveUrl : suggestedUrl);
     }
+    void savePdf(const QUrl &suggestedUrl) override {
+        emit pdfSaveSelected(nextPdfSaveUrl.isValid() ? nextPdfSaveUrl : suggestedUrl);
+    }
+};
+
+class FakePrintService : public PrintService {
+    Q_OBJECT
+
+public:
+    explicit FakePrintService(QObject *parent = nullptr) : PrintService(parent) {}
+
+    int callCount = 0;
+    QString lastTitle;
+    RecordPrinter::PrintJob lastJob;
+    RecordPrinter::PrintOptions lastOptions;
+
+    void printDocument(const QString &title,
+                       const RecordPrinter::PrintJob &job,
+                       const RecordPrinter::PrintOptions &options) override {
+        ++callCount;
+        lastTitle = title;
+        lastJob = job;
+        lastOptions = options;
+        emit printSucceeded(title);
+    }
 };
 
 class AikkuTests : public QObject {
@@ -67,6 +96,7 @@ private slots:
     void initTestCase() {
         QStandardPaths::setTestModeEnabled(true);
         QQuickStyle::setStyle("Material");
+        PrintPreviewItem::registerQmlType();
     }
 
     void primaryActionCounts() {
@@ -1261,6 +1291,178 @@ private slots:
         QTest::qWait(40);
         QCOMPARE(window->property("passwordDialogVisible").toBool(), false);
         QVERIFY(!backend.isEncrypted());
+
+        QVERIFY2(warnings.isEmpty(), qPrintable(warnings.join('\n')));
+        QCoreApplication::removeTranslator(&translator);
+    }
+
+    void multiSelectAndPrintRenderer() {
+        QTemporaryDir dir;
+        FakeFilePicker picker;
+        FakePrintService printer;
+        Backend backend(dir.filePath("print.sqlite"), &picker, &printer);
+
+        QVERIFY(backend.createSampleTable("inventory") > 0);
+        QCOMPARE(backend.recordCount(), 25);
+        QCOMPARE(backend.checkedRecordCount(), 0);
+        QCOMPARE(backend.allVisibleChecked(), false);
+
+        // Select 3 specific records by recordIndex.
+        const int r0 = backend.records().at(0).toMap().value("recordIndex").toInt();
+        const int r1 = backend.records().at(1).toMap().value("recordIndex").toInt();
+        const int r2 = backend.records().at(2).toMap().value("recordIndex").toInt();
+
+        backend.toggleRecordChecked(r0);
+        backend.toggleRecordChecked(r1);
+        backend.toggleRecordChecked(r2);
+        QCOMPARE(backend.checkedRecordCount(), 3);
+        QVERIFY(backend.isRecordChecked(r0));
+        QVERIFY(backend.isRecordChecked(r1));
+        QVERIFY(backend.isRecordChecked(r2));
+
+        // Build selected print job: contains only the 3 selected records and recomputes footer totals strictly over them.
+        const RecordPrinter::PrintJob selJob = backend.buildPrintJob("selected", true);
+        QCOMPARE(selJob.records.size(), 3);
+        QVERIFY(selJob.hasFooterRow);
+        QVERIFY(!selJob.blobImages.isEmpty());
+
+        const RecordPrinter::PrintJob allJob = backend.buildPrintJob("filtered", true);
+        QCOMPARE(allJob.records.size(), 25);
+        // Verify selected sum is strictly smaller than full table sum for the Total column.
+        double selTotal = 0.0, allTotal = 0.0;
+        for (const auto &f : selJob.fields)
+            if (f.hasFooter && f.operation == "Sum") selTotal += f.footerValue;
+        for (const auto &f : allJob.fields)
+            if (f.hasFooter && f.operation == "Sum") allTotal += f.footerValue;
+        QVERIFY(selTotal > 0.0 && selTotal < allTotal);
+
+        // Paginate both Table and Cards layouts and verify multi-page pagination for 25 records.
+        const auto tableOpts = Backend::makePrintOptions("table", "auto", "a4", true, true, true, QColor("#2563eb"));
+        const auto tableLayout = RecordPrinter::paginate(allJob, tableOpts);
+        QVERIFY(tableLayout.effectiveLandscape); // Inventory has 8 columns -> Auto picks Landscape.
+        QVERIFY(tableLayout.pageCount() >= 2);
+
+        const auto cardsOpts = Backend::makePrintOptions("cards", "portrait", "a4", true, true, true, QColor("#2563eb"));
+        const auto cardsLayout = RecordPrinter::paginate(selJob, cardsOpts);
+        QVERIFY(!cardsLayout.effectiveLandscape);
+        QCOMPARE(cardsLayout.pageCount(), 1);
+        QCOMPARE(cardsLayout.pages.first().cards.size(), 3);
+        QVERIFY(cardsLayout.pages.first().showSummaryCard);
+
+        // Export selected records to PDF via FilePicker dialog flow and verify PDF header.
+        const QString pdfPath = dir.filePath("inventory-selected.pdf");
+        picker.nextPdfSaveUrl = QUrl::fromLocalFile(pdfPath);
+        backend.savePrintPdfDialog("selected", "table", "auto", "a4", true, true, true, QColor("#2563eb"));
+        QVERIFY(QFile::exists(pdfPath));
+        QFile pdfFile(pdfPath);
+        QVERIFY(pdfFile.open(QIODevice::ReadOnly));
+        const QByteArray pdfBytes = pdfFile.readAll();
+        QVERIFY(pdfBytes.startsWith("%PDF-"));
+        QVERIFY(pdfBytes.size() > 2048);
+
+        // Export Cards layout PDF directly.
+        const QString cardsPdfPath = dir.filePath("inventory-cards.pdf");
+        QVERIFY(backend.exportPrintPdf(cardsPdfPath, "selected", "cards", "portrait", "letter", true, true, true, QColor("#FFD60A")));
+        QVERIFY(QFile::exists(cardsPdfPath));
+
+        // Send to PrintService and verify job details & notice.
+        backend.printRecordsDialog("selected", "table", "landscape", "a4", true, true, true, QColor("#2563eb"));
+        QCOMPARE(printer.callCount, 1);
+        QCOMPARE(printer.lastTitle, QString("Inventory"));
+        QCOMPARE(printer.lastJob.records.size(), 3);
+        QVERIFY(backend.noticeMessage().contains("Inventory"));
+
+        // Select all & clear all visible records.
+        backend.toggleAllVisibleChecked();
+        QCOMPARE(backend.checkedRecordCount(), 25);
+        QCOMPARE(backend.allVisibleChecked(), true);
+        backend.toggleAllVisibleChecked();
+        QCOMPARE(backend.checkedRecordCount(), 0);
+        QCOMPARE(backend.allVisibleChecked(), false);
+
+        // Deleting a checked record prunes it from selection.
+        backend.setRecordChecked(r0, true);
+        QCOMPARE(backend.checkedRecordCount(), 1);
+        QVERIFY(backend.deleteRecord(r0));
+        QCOMPARE(backend.checkedRecordCount(), 0);
+    }
+
+    void printDialogWindowUi() {
+        QTemporaryDir dir;
+        Translator translator(dir.filePath("language"), ":/i18n");
+        QCoreApplication::installTranslator(&translator);
+
+        FakeFilePicker picker;
+        FakePrintService printer;
+        Theme theme(dir.path(), nullptr, dir.filePath("no-hyprctl"), {});
+        Backend backend(dir.filePath("print-ui.sqlite"), &picker, &printer);
+        QVERIFY(backend.createSampleTable("inventory") > 0);
+
+        QQmlApplicationEngine engine;
+        engine.addImageProvider("aikku", new BlobImageProvider(&backend));
+        engine.rootContext()->setContextProperty("translator", &translator);
+        engine.rootContext()->setContextProperty("theme", &theme);
+        engine.rootContext()->setContextProperty("backend", &backend);
+        QStringList warnings;
+        QObject::connect(&engine, &QQmlApplicationEngine::warnings, &engine, [&](const QList<QQmlError> &list) {
+            for (const QQmlError &e : list)
+                warnings << e.toString();
+        });
+        engine.load(QUrl("qrc:/Main.qml"));
+        QVERIFY(!engine.rootObjects().isEmpty());
+        auto *window = qobject_cast<QQuickWindow *>(engine.rootObjects().constFirst());
+        QVERIFY(window != nullptr);
+        QVERIFY(QTest::qWaitForWindowExposed(window));
+
+        // Click two row selection checkboxes in the grid.
+        auto *chk0 = findVisualItem(window->contentItem(), "rowSelectCheck_0");
+        auto *chk1 = findVisualItem(window->contentItem(), "rowSelectCheck_1");
+        QVERIFY(chk0 != nullptr && chk1 != nullptr);
+
+        QTest::mouseClick(window, Qt::LeftButton, Qt::NoModifier,
+                          chk0->mapToScene(QPointF(chk0->width() / 2.0, chk0->height() / 2.0)).toPoint());
+        QTest::mouseClick(window, Qt::LeftButton, Qt::NoModifier,
+                          chk1->mapToScene(QPointF(chk1->width() / 2.0, chk1->height() / 2.0)).toPoint());
+        QTest::qWait(40);
+        QCOMPARE(backend.checkedRecordCount(), 2);
+
+        // Open Print dialog -> defaults to "selected" scope with 2 records.
+        auto *printBtn = findVisualItem(window->contentItem(), "printTableBtn");
+        QVERIFY(printBtn != nullptr && printBtn->isVisible());
+        QTest::mouseClick(window, Qt::LeftButton, Qt::NoModifier,
+                          printBtn->mapToScene(QPointF(printBtn->width() / 2.0, printBtn->height() / 2.0)).toPoint());
+        QTest::qWait(80);
+        QCOMPARE(window->property("printDialogVisible").toBool(), true);
+        QCOMPARE(window->property("printScope").toString(), QString("selected"));
+
+        auto *preview = findVisualItem(window->contentItem(), "printPreviewItem");
+        QVERIFY(preview != nullptr && preview->isVisible());
+        QCOMPARE(preview->property("recordCount").toInt(), 2);
+        QVERIFY(preview->property("pageCount").toInt() >= 1);
+
+        // Switch to Cards layout and verify preview updates.
+        auto *cardsBtn = findVisualItem(window->contentItem(), "printLayout_cards");
+        QVERIFY(cardsBtn != nullptr);
+        QTest::mouseClick(window, Qt::LeftButton, Qt::NoModifier,
+                          cardsBtn->mapToScene(QPointF(cardsBtn->width() / 2.0, cardsBtn->height() / 2.0)).toPoint());
+        QTest::qWait(60);
+        QCOMPARE(window->property("printLayoutMode").toString(), QString("cards"));
+        QCOMPARE(preview->property("recordCount").toInt(), 2);
+
+        // Grab rendered window image to confirm PrintPreviewItem paints cleanly.
+        const QImage grab = window->grabWindow();
+        QVERIFY(!grab.isNull());
+
+        // Trigger Print button -> invokes FakePrintService and closes dialog.
+        auto *submitBtn = findVisualItem(window->contentItem(), "printSubmitBtn");
+        QVERIFY(submitBtn != nullptr);
+        QTest::mouseClick(window, Qt::LeftButton, Qt::NoModifier,
+                          submitBtn->mapToScene(QPointF(submitBtn->width() / 2.0, submitBtn->height() / 2.0)).toPoint());
+        QTest::qWait(60);
+        QCOMPARE(window->property("printDialogVisible").toBool(), false);
+        QCOMPARE(printer.callCount, 1);
+        QCOMPARE(printer.lastJob.records.size(), 2);
+        QCOMPARE(printer.lastOptions.layoutMode, RecordPrinter::LayoutMode::Cards);
 
         QVERIFY2(warnings.isEmpty(), qPrintable(warnings.join('\n')));
         QCoreApplication::removeTranslator(&translator);

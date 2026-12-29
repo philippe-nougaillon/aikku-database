@@ -18,6 +18,8 @@
 #include "blobimageprovider.h"
 #include "cli.h"
 #include "portalfilepicker.h"
+#include "portalprintservice.h"
+#include "printpreviewitem.h"
 #include "theme.h"
 #include "translator.h"
 
@@ -62,6 +64,7 @@ int main(int argc, char *argv[]) {
          args.at(1) == QLatin1String("check") ||
          args.at(1) == QLatin1String("import") ||
          args.at(1) == QLatin1String("export") ||
+         args.at(1) == QLatin1String("print") ||
          args.at(1) == QLatin1String("skill") ||
          args.at(1) == QLatin1String("help") ||
          args.at(1) == QLatin1String("--help") ||
@@ -123,9 +126,12 @@ int main(int argc, char *argv[]) {
                     ? QStringLiteral("/nonexistent-omarchy-theme")
                     : QString());
     PortalFilePicker picker;
-    Backend backend(initialDbPath, &picker);
+    PortalPrintService printService;
+    Backend backend(initialDbPath, &picker, &printService);
     ActivityEventFilter activityFilter(&backend);
     app.installEventFilter(&activityFilter);
+
+    PrintPreviewItem::registerQmlType();
 
     if (loadDemo && !backend.isLocked() && backend.tableCount() == 0) {
         backend.createSampleTable(demoPreset);

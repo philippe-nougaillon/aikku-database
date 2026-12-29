@@ -2,6 +2,7 @@ import QtQuick
 import QtQuick.Controls
 import QtQuick.Controls.Material
 import QtQuick.Layouts
+import Aikku 1.0
 
 ApplicationWindow {
     id: win
@@ -108,10 +109,19 @@ ApplicationWindow {
     property bool showPasswords: false
     property bool showUnlockPassword: false
 
+    property bool printDialogVisible: false
+    property string printScope: "filtered"
+    property string printLayoutMode: "table"
+    property string printOrientation: "auto"
+    property string printPaperSize: backend.defaultPaperSize()
+    property bool printIncludeImages: true
+    property bool printIncludeFooter: true
+    property bool printIncludeRecordNumbers: true
+
     readonly property bool overlayOpen: helpVisible || sampleDialogVisible || tableDialogVisible || fieldsDialogVisible
         || recordDialogVisible || deleteTableConfirmVisible || deleteRecordConfirmVisible
         || discardRecordConfirmVisible || quitConfirmVisible || imagePreviewVisible
-        || passwordDialogVisible || backend.locked || backend.busy
+        || passwordDialogVisible || printDialogVisible || backend.locked || backend.busy
     readonly property bool typingInSearch: searchInput.activeFocus
 
     readonly property bool tableHasImageField: {
@@ -511,6 +521,38 @@ ApplicationWindow {
         }
     }
 
+    function openPrintDialog() {
+        if (backend.currentTableId <= 0 || backend.fieldCount === 0)
+            return
+        backend.clearMessages()
+        printScope = backend.checkedRecordCount > 0 ? "selected" : "filtered"
+        printPreviewItem.currentPage = 0
+        printDialogVisible = true
+        printPreviewItem.refresh()
+    }
+
+    function closePrintDialog() {
+        printDialogVisible = false
+    }
+
+    function triggerPrint() {
+        if (printPreviewItem.recordCount <= 0)
+            return
+        printDialogVisible = false
+        backend.printRecordsDialog(
+            printScope, printLayoutMode, printOrientation, printPaperSize,
+            printIncludeImages, printIncludeFooter, printIncludeRecordNumbers, theme.accent)
+    }
+
+    function triggerSavePdf() {
+        if (printPreviewItem.recordCount <= 0)
+            return
+        printDialogVisible = false
+        backend.savePrintPdfDialog(
+            printScope, printLayoutMode, printOrientation, printPaperSize,
+            printIncludeImages, printIncludeFooter, printIncludeRecordNumbers, theme.accent)
+    }
+
     function submitUnlock() {
         if (backend.unlock(unlockPasswordInput.text)) {
             unlockPasswordInput.text = ""
@@ -548,6 +590,7 @@ ApplicationWindow {
                 win.discardRecordConfirmVisible = false
                 win.quitConfirmVisible = false
                 win.imagePreviewVisible = false
+                win.printDialogVisible = false
                 win.recordFormValues = ({})
                 win.recordDirty = false
                 win.closePasswordDialog()
@@ -578,7 +621,7 @@ ApplicationWindow {
     // Keyboard shortcuts
     Shortcut {
         sequence: "?"
-        enabled: !win.typingInSearch && !win.sampleDialogVisible && !win.tableDialogVisible && !win.fieldsDialogVisible && !win.recordDialogVisible && !win.imagePreviewVisible && !win.passwordDialogVisible && !backend.locked
+        enabled: !win.typingInSearch && !win.sampleDialogVisible && !win.tableDialogVisible && !win.fieldsDialogVisible && !win.recordDialogVisible && !win.imagePreviewVisible && !win.passwordDialogVisible && !win.printDialogVisible && !backend.locked
         onActivated: win.helpVisible = !win.helpVisible
     }
     Shortcut {
@@ -587,6 +630,7 @@ ApplicationWindow {
             if (backend.locked) return
             if (win.imagePreviewVisible) win.closeImagePreview()
             else if (win.helpVisible) win.helpVisible = false
+            else if (win.printDialogVisible) win.closePrintDialog()
             else if (win.passwordDialogVisible) win.closePasswordDialog()
             else if (win.quitConfirmVisible) win.quitConfirmVisible = false
             else if (win.discardRecordConfirmVisible) win.discardRecordConfirmVisible = false
@@ -675,6 +719,31 @@ ApplicationWindow {
         sequence: "L"
         enabled: !win.overlayOpen && !win.typingInSearch && backend.encrypted
         onActivated: backend.lock()
+    }
+    Shortcut {
+        sequence: "Ctrl+P"
+        enabled: !win.overlayOpen && backend.currentTableId > 0 && backend.fieldCount > 0
+        onActivated: win.openPrintDialog()
+    }
+    Shortcut {
+        sequence: "S"
+        enabled: !win.overlayOpen && !win.typingInSearch && backend.selectedRecordIndex > 0
+        onActivated: backend.toggleRecordChecked(backend.selectedRecordIndex)
+    }
+    Shortcut {
+        sequence: "Ctrl+A"
+        enabled: !win.overlayOpen && !win.typingInSearch && backend.recordCount > 0
+        onActivated: backend.toggleAllVisibleChecked()
+    }
+    Shortcut {
+        sequence: "Left"
+        enabled: win.printDialogVisible
+        onActivated: printPreviewItem.currentPage = Math.max(0, printPreviewItem.currentPage - 1)
+    }
+    Shortcut {
+        sequence: "Right"
+        enabled: win.printDialogVisible
+        onActivated: printPreviewItem.currentPage = Math.min(Math.max(0, printPreviewItem.pageCount - 1), printPreviewItem.currentPage + 1)
     }
     Shortcut {
         sequences: ["Return", "Enter"]
@@ -1332,6 +1401,32 @@ ApplicationWindow {
                                 TapHandler { onTapped: backend.exportCsvDialog() }
                             }
 
+                            // Print Button
+                            Rectangle {
+                                id: printTableBtn
+                                objectName: "printTableBtn"
+                                visible: backend.fieldCount > 0
+                                Layout.preferredHeight: 34
+                                Layout.preferredWidth: printBtnLbl.implicitWidth + 20
+                                radius: Math.min(4, theme.radius)
+                                color: printBtnHover.hovered ? win.surfaceButtonHover : win.surfaceButton
+                                border.width: 1
+                                border.color: backend.checkedRecordCount > 0 ? theme.accent : win.borderDefault
+
+                                Label {
+                                    id: printBtnLbl
+                                    anchors.centerIn: parent
+                                    text: backend.checkedRecordCount > 0
+                                        ? qsTr("Print") + " (" + backend.checkedRecordCount + ")"
+                                        : qsTr("Print")
+                                    color: backend.checkedRecordCount > 0 ? win.textPrimary : win.textSecondary
+                                    font.pixelSize: 12
+                                    font.weight: backend.checkedRecordCount > 0 ? Font.DemiBold : Font.Normal
+                                }
+                                HoverHandler { id: printBtnHover; cursorShape: Qt.PointingHandCursor }
+                                TapHandler { onTapped: win.openPrintDialog() }
+                            }
+
                             // Delete Table Button
                             Rectangle {
                                 Layout.preferredHeight: 34
@@ -1529,6 +1624,41 @@ ApplicationWindow {
 
                             Item { Layout.fillWidth: true }
 
+                            // Selection summary pill when records are checked
+                            Rectangle {
+                                id: selectedCountPill
+                                objectName: "selectedCountPill"
+                                visible: backend.checkedRecordCount > 0
+                                Layout.preferredHeight: 28
+                                Layout.preferredWidth: selPillRow.implicitWidth + 16
+                                radius: Math.min(4, theme.radius)
+                                color: win.surfaceSelected
+                                border.width: 1
+                                border.color: theme.accent
+
+                                RowLayout {
+                                    id: selPillRow
+                                    anchors.centerIn: parent
+                                    spacing: 6
+
+                                    Label {
+                                        text: qsTr("%n selected", "", backend.checkedRecordCount)
+                                        color: win.textPrimary
+                                        font.pixelSize: 12
+                                        font.weight: Font.DemiBold
+                                    }
+
+                                    Label {
+                                        text: "×"
+                                        color: win.textMuted
+                                        font.pixelSize: 13
+                                        font.weight: Font.Bold
+                                    }
+                                }
+                                HoverHandler { cursorShape: Qt.PointingHandCursor }
+                                TapHandler { onTapped: backend.clearCheckedRecords() }
+                            }
+
                             Rectangle {
                                 visible: backend.hasActiveFilters
                                 Layout.preferredHeight: 28
@@ -1591,7 +1721,7 @@ ApplicationWindow {
                         Layout.fillHeight: true
                         clip: true
 
-                        readonly property int fixedColsWidth: 44 + 96 + 96
+                        readonly property int fixedColsWidth: 36 + 44 + 96 + 96
                         readonly property int sumMinFieldWidths: {
                             var flist = backend.fields
                             var sum = 0
@@ -1682,6 +1812,42 @@ ApplicationWindow {
 
                                     Row {
                                         anchors.fill: parent
+
+                                        // Select-all Checkbox Column
+                                        Item {
+                                            width: 36
+                                            height: parent.height
+
+                                            Rectangle {
+                                                id: headerSelectAllBox
+                                                objectName: "headerSelectAllBox"
+                                                anchors.centerIn: parent
+                                                width: 16
+                                                height: 16
+                                                radius: Math.min(3, theme.radius)
+                                                color: (backend.allVisibleChecked || backend.checkedRecordCount > 0)
+                                                    ? theme.accent
+                                                    : win.surfaceInput
+                                                border.width: 1
+                                                border.color: (backend.allVisibleChecked || backend.checkedRecordCount > 0 || hdrCheckHover.hovered)
+                                                    ? theme.accent
+                                                    : win.borderStrong
+
+                                                Label {
+                                                    anchors.centerIn: parent
+                                                    visible: backend.allVisibleChecked || backend.checkedRecordCount > 0
+                                                    text: backend.allVisibleChecked ? "✓" : "−"
+                                                    color: theme.accentForeground
+                                                    font.pixelSize: 10
+                                                    font.weight: Font.Bold
+                                                }
+                                            }
+                                            HoverHandler { id: hdrCheckHover; cursorShape: Qt.PointingHandCursor }
+                                            TapHandler {
+                                                enabled: backend.recordCount > 0
+                                                onTapped: backend.toggleAllVisibleChecked()
+                                            }
+                                        }
 
                                         // # Column
                                         Item {
@@ -1811,6 +1977,10 @@ ApplicationWindow {
 
                                         readonly property int rowIdx: index
                                         readonly property bool isSelected: index === backend.selectedRowIndex
+                                        readonly property bool isChecked: {
+                                            var _ = backend.checkedRecordCount
+                                            return backend.isRecordChecked(modelData.recordIndex)
+                                        }
 
                                         Rectangle {
                                             anchors.fill: parent
@@ -1845,6 +2015,43 @@ ApplicationWindow {
 
                                             Row {
                                                 anchors.fill: parent
+
+                                                // Selection Checkbox Cell
+                                                Item {
+                                                    width: 36
+                                                    height: parent.height
+
+                                                    Rectangle {
+                                                        objectName: "rowSelectCheck_" + rowDelegate.rowIdx
+                                                        anchors.centerIn: parent
+                                                        width: 16
+                                                        height: 16
+                                                        radius: Math.min(3, theme.radius)
+                                                        color: rowDelegate.isChecked ? theme.accent : win.surfaceInput
+                                                        border.width: 1
+                                                        border.color: (rowDelegate.isChecked || rowCheckHover.hovered)
+                                                            ? theme.accent
+                                                            : win.borderStrong
+
+                                                        Label {
+                                                            anchors.centerIn: parent
+                                                            visible: rowDelegate.isChecked
+                                                            text: "✓"
+                                                            color: theme.accentForeground
+                                                            font.pixelSize: 10
+                                                            font.weight: Font.Bold
+                                                        }
+                                                    }
+                                                    HoverHandler { id: rowCheckHover; cursorShape: Qt.PointingHandCursor }
+                                                    MouseArea {
+                                                        anchors.fill: parent
+                                                        cursorShape: Qt.PointingHandCursor
+                                                        onClicked: (mouse) => {
+                                                            mouse.accepted = true
+                                                            backend.toggleRecordChecked(modelData.recordIndex)
+                                                        }
+                                                    }
+                                                }
 
                                                 // # Index Cell
                                                 Item {
@@ -2145,6 +2352,11 @@ ApplicationWindow {
 
                                     Row {
                                         anchors.fill: parent
+
+                                        Item {
+                                            width: 36
+                                            height: parent.height
+                                        }
 
                                         Item {
                                             width: 44
@@ -4287,6 +4499,8 @@ ApplicationWindow {
                             { keys: "Space", action: qsTr("Add a new record (or table)") },
                             { keys: "Enter", action: qsTr("Edit the selected record") },
                             { keys: "Up / Down", action: qsTr("Select previous / next record") },
+                            { keys: "S", action: qsTr("Check / uncheck current record") },
+                            { keys: "Ctrl+A", action: qsTr("Check / uncheck all visible records") },
                             { keys: "X / Delete", action: qsTr("Delete the selected record") },
                             { keys: "N", action: qsTr("Create a new table") },
                             { keys: "R", action: qsTr("Rename or edit current table") },
@@ -4295,6 +4509,7 @@ ApplicationWindow {
                             { keys: "/", action: qsTr("Focus search box") },
                             { keys: "I", action: qsTr("Import CSV into a table") },
                             { keys: "E", action: qsTr("Export current table to CSV") },
+                            { keys: "Ctrl+P", action: qsTr("Print or save records as PDF") },
                             { keys: "O", action: qsTr("Open a SQLite database file") },
                             { keys: "P", action: qsTr("Password & auto-lock settings") },
                             { keys: "L", action: qsTr("Lock database") },
@@ -4320,6 +4535,648 @@ ApplicationWindow {
                                 color: win.textSecondary
                                 font.pixelSize: 13
                             }
+                        }
+                    }
+                }
+            }
+        }
+
+        // --- Print Records Dialog (Live WYSIWYG Preview + Print / Save PDF) ---
+        Rectangle {
+            id: printDialogOverlay
+            objectName: "printDialogOverlay"
+            visible: win.printDialogVisible
+            anchors.fill: parent
+            color: win.scrimColor
+            z: 155
+
+            MouseArea {
+                anchors.fill: parent
+                hoverEnabled: true
+                preventStealing: true
+                onClicked: win.closePrintDialog()
+            }
+
+            DialogPanel {
+                id: printDialogPanel
+                objectName: "printDialogPanel"
+                anchors.centerIn: parent
+                width: Math.min(960, parent.width - 48)
+                height: Math.min(640, parent.height - 48)
+
+                MouseArea {
+                    anchors.fill: parent
+                    onClicked: (mouse) => { mouse.accepted = true }
+                }
+
+                ColumnLayout {
+                    anchors.fill: parent
+                    anchors.margins: 22
+                    spacing: 14
+
+                    // Header row
+                    RowLayout {
+                        Layout.fillWidth: true
+                        spacing: 10
+
+                        ColumnLayout {
+                            Layout.fillWidth: true
+                            spacing: 2
+
+                            Label {
+                                Layout.fillWidth: true
+                                text: qsTr("Print records")
+                                color: win.textPrimary
+                                font.pixelSize: 18
+                                font.weight: Font.DemiBold
+                                horizontalAlignment: Text.AlignLeft
+                            }
+
+                            Label {
+                                text: backend.currentTableName
+                                color: win.textMuted
+                                font.pixelSize: 12
+                                horizontalAlignment: Text.AlignLeft
+                                elide: Text.ElideRight
+                                Layout.fillWidth: true
+                            }
+                        }
+
+                        Rectangle {
+                            objectName: "printDialogCloseBtn"
+                            Layout.preferredWidth: 30
+                            Layout.preferredHeight: 30
+                            radius: Math.min(4, theme.radius)
+                            color: printCloseHover.hovered ? win.surfaceButtonHover : win.surfaceButton
+                            border.width: 1
+                            border.color: win.borderDefault
+
+                            Label {
+                                anchors.centerIn: parent
+                                text: "×"
+                                color: win.textSecondary
+                                font.pixelSize: 16
+                            }
+                            HoverHandler { id: printCloseHover; cursorShape: Qt.PointingHandCursor }
+                            TapHandler { onTapped: win.closePrintDialog() }
+                        }
+                    }
+
+                    // Body: Left options pane + Right live paper preview
+                    RowLayout {
+                        Layout.fillWidth: true
+                        Layout.fillHeight: true
+                        spacing: 18
+
+                        // Left Controls Pane
+                        Flickable {
+                            Layout.preferredWidth: 274
+                            Layout.fillHeight: true
+                            contentWidth: width
+                            contentHeight: printControlsCol.implicitHeight
+                            clip: true
+                            boundsBehavior: Flickable.StopAtBounds
+
+                            ColumnLayout {
+                                id: printControlsCol
+                                width: parent.width
+                                spacing: 14
+
+                                // Scope selector
+                                ColumnLayout {
+                                    Layout.fillWidth: true
+                                    spacing: 6
+
+                                    Label {
+                                        text: qsTr("Records to print")
+                                        color: win.textMuted
+                                        font.pixelSize: 12
+                                        font.weight: Font.DemiBold
+                                    }
+
+                                    Repeater {
+                                        model: [
+                                            {
+                                                code: "selected",
+                                                label: qsTr("Selected records"),
+                                                count: backend.checkedRecordCount,
+                                                enabled: backend.checkedRecordCount > 0
+                                            },
+                                            {
+                                                code: "filtered",
+                                                label: backend.hasActiveFilters ? qsTr("Filtered records") : qsTr("All table records"),
+                                                count: backend.recordCount,
+                                                enabled: backend.recordCount > 0
+                                            },
+                                            {
+                                                code: "focused",
+                                                label: backend.selectedRecordIndex > 0
+                                                    ? qsTr("Current record (#%1)").arg(backend.selectedRecordIndex)
+                                                    : qsTr("Current record"),
+                                                count: backend.selectedRecordIndex > 0 ? 1 : 0,
+                                                enabled: backend.selectedRecordIndex > 0
+                                            }
+                                        ]
+
+                                        Rectangle {
+                                            required property var modelData
+                                            objectName: "printScope_" + modelData.code
+                                            Layout.fillWidth: true
+                                            Layout.preferredHeight: 34
+                                            radius: Math.min(4, theme.radius)
+                                            readonly property bool active: win.printScope === modelData.code
+                                            opacity: modelData.enabled ? 1.0 : 0.45
+                                            color: active ? win.surfaceSelected : (scopeHover.hovered && modelData.enabled ? win.surfaceHover : win.surfaceCard)
+                                            border.width: 1
+                                            border.color: active ? theme.accent : win.borderDefault
+
+                                            RowLayout {
+                                                anchors.fill: parent
+                                                anchors.leftMargin: 10
+                                                anchors.rightMargin: 10
+                                                spacing: 8
+
+                                                Rectangle {
+                                                    Layout.preferredWidth: 14
+                                                    Layout.preferredHeight: 14
+                                                    radius: 7
+                                                    color: "transparent"
+                                                    border.width: parent.parent.active ? 4 : 1.5
+                                                    border.color: parent.parent.active ? theme.accent : win.borderStrong
+                                                }
+
+                                                Label {
+                                                    Layout.fillWidth: true
+                                                    text: modelData.label
+                                                    color: parent.parent.active ? win.textPrimary : win.textSecondary
+                                                    font.pixelSize: 12
+                                                    font.weight: parent.parent.active ? Font.DemiBold : Font.Normal
+                                                    elide: Text.ElideRight
+                                                }
+
+                                                Label {
+                                                    text: {
+                                                        var _ = translator.language
+                                                        return Number(modelData.count).toLocaleString(Qt.locale(), 'f', 0)
+                                                    }
+                                                    color: parent.parent.active ? theme.accent : win.textMuted
+                                                    font.pixelSize: 11
+                                                    font.weight: Font.DemiBold
+                                                }
+                                            }
+                                            HoverHandler { id: scopeHover; cursorShape: modelData.enabled ? Qt.PointingHandCursor : Qt.ArrowCursor }
+                                            TapHandler {
+                                                enabled: modelData.enabled
+                                                onTapped: {
+                                                    win.printScope = modelData.code
+                                                    printPreviewItem.currentPage = 0
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+
+                                // Layout selector
+                                ColumnLayout {
+                                    Layout.fillWidth: true
+                                    spacing: 6
+
+                                    Label {
+                                        text: qsTr("Presentation")
+                                        color: win.textMuted
+                                        font.pixelSize: 12
+                                        font.weight: Font.DemiBold
+                                    }
+
+                                    RowLayout {
+                                        Layout.fillWidth: true
+                                        spacing: 6
+
+                                        Repeater {
+                                            model: [
+                                                { code: "table", label: qsTr("Table list") },
+                                                { code: "cards", label: qsTr("Record cards") }
+                                            ]
+
+                                            Rectangle {
+                                                required property var modelData
+                                                objectName: "printLayout_" + modelData.code
+                                                Layout.fillWidth: true
+                                                Layout.preferredHeight: 32
+                                                radius: Math.min(4, theme.radius)
+                                                readonly property bool active: win.printLayoutMode === modelData.code
+                                                color: active ? theme.accent : win.surfaceButton
+                                                border.width: 1
+                                                border.color: active ? theme.accent : win.borderDefault
+
+                                                Label {
+                                                    anchors.centerIn: parent
+                                                    width: parent.width - 10
+                                                    horizontalAlignment: Text.AlignHCenter
+                                                    elide: Text.ElideRight
+                                                    text: modelData.label
+                                                    color: parent.active ? theme.accentForeground : win.textPrimary
+                                                    font.pixelSize: 12
+                                                    font.weight: parent.active ? Font.DemiBold : Font.Normal
+                                                }
+                                                HoverHandler { cursorShape: Qt.PointingHandCursor }
+                                                TapHandler {
+                                                    onTapped: {
+                                                        win.printLayoutMode = modelData.code
+                                                        printPreviewItem.currentPage = 0
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+
+                                // Orientation selector
+                                ColumnLayout {
+                                    Layout.fillWidth: true
+                                    spacing: 6
+
+                                    Label {
+                                        text: qsTr("Orientation")
+                                        color: win.textMuted
+                                        font.pixelSize: 12
+                                        font.weight: Font.DemiBold
+                                    }
+
+                                    RowLayout {
+                                        Layout.fillWidth: true
+                                        spacing: 6
+
+                                        Repeater {
+                                            model: [
+                                                { code: "auto", label: qsTr("Auto") },
+                                                { code: "portrait", label: qsTr("Portrait") },
+                                                { code: "landscape", label: qsTr("Landscape") }
+                                            ]
+
+                                            Rectangle {
+                                                required property var modelData
+                                                objectName: "printOrient_" + modelData.code
+                                                Layout.fillWidth: true
+                                                Layout.preferredHeight: 30
+                                                radius: Math.min(4, theme.radius)
+                                                readonly property bool active: win.printOrientation === modelData.code
+                                                color: active ? theme.accent : win.surfaceButton
+                                                border.width: 1
+                                                border.color: active ? theme.accent : win.borderDefault
+
+                                                Label {
+                                                    anchors.centerIn: parent
+                                                    width: parent.width - 8
+                                                    horizontalAlignment: Text.AlignHCenter
+                                                    elide: Text.ElideRight
+                                                    text: modelData.label
+                                                    color: parent.active ? theme.accentForeground : win.textPrimary
+                                                    font.pixelSize: 11
+                                                    font.weight: parent.active ? Font.DemiBold : Font.Normal
+                                                }
+                                                HoverHandler { cursorShape: Qt.PointingHandCursor }
+                                                TapHandler {
+                                                    onTapped: {
+                                                        win.printOrientation = modelData.code
+                                                        printPreviewItem.currentPage = 0
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+
+                                // Paper size selector
+                                ColumnLayout {
+                                    Layout.fillWidth: true
+                                    spacing: 6
+
+                                    Label {
+                                        text: qsTr("Paper size")
+                                        color: win.textMuted
+                                        font.pixelSize: 12
+                                        font.weight: Font.DemiBold
+                                    }
+
+                                    RowLayout {
+                                        Layout.fillWidth: true
+                                        spacing: 6
+
+                                        Repeater {
+                                            model: [
+                                                { code: "a4", label: "A4" },
+                                                { code: "letter", label: "US Letter" }
+                                            ]
+
+                                            Rectangle {
+                                                required property var modelData
+                                                objectName: "printPaper_" + modelData.code
+                                                Layout.fillWidth: true
+                                                Layout.preferredHeight: 30
+                                                radius: Math.min(4, theme.radius)
+                                                readonly property bool active: win.printPaperSize === modelData.code
+                                                color: active ? theme.accent : win.surfaceButton
+                                                border.width: 1
+                                                border.color: active ? theme.accent : win.borderDefault
+
+                                                Label {
+                                                    anchors.centerIn: parent
+                                                    text: modelData.label
+                                                    color: parent.active ? theme.accentForeground : win.textPrimary
+                                                    font.pixelSize: 12
+                                                    font.weight: parent.active ? Font.DemiBold : Font.Normal
+                                                }
+                                                HoverHandler { cursorShape: Qt.PointingHandCursor }
+                                                TapHandler {
+                                                    onTapped: {
+                                                        win.printPaperSize = modelData.code
+                                                        printPreviewItem.currentPage = 0
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+
+                                // Include toggles
+                                ColumnLayout {
+                                    Layout.fillWidth: true
+                                    spacing: 8
+
+                                    Label {
+                                        text: qsTr("Options")
+                                        color: win.textMuted
+                                        font.pixelSize: 12
+                                        font.weight: Font.DemiBold
+                                    }
+
+                                    // Include images
+                                    RowLayout {
+                                        visible: win.tableHasImageField
+                                        Layout.fillWidth: true
+                                        spacing: 8
+
+                                        Rectangle {
+                                            Layout.preferredWidth: 16
+                                            Layout.preferredHeight: 16
+                                            radius: Math.min(3, theme.radius)
+                                            color: win.printIncludeImages ? theme.accent : win.surfaceInput
+                                            border.width: 1
+                                            border.color: win.printIncludeImages ? theme.accent : win.borderStrong
+
+                                            Label {
+                                                visible: win.printIncludeImages
+                                                anchors.centerIn: parent
+                                                text: "✓"
+                                                color: theme.accentForeground
+                                                font.pixelSize: 10
+                                                font.weight: Font.Bold
+                                            }
+                                            HoverHandler { cursorShape: Qt.PointingHandCursor }
+                                            TapHandler { onTapped: win.printIncludeImages = !win.printIncludeImages }
+                                        }
+                                        Label {
+                                            Layout.fillWidth: true
+                                            text: qsTr("Include images")
+                                            color: win.textSecondary
+                                            font.pixelSize: 12
+                                            elide: Text.ElideRight
+                                            HoverHandler { cursorShape: Qt.PointingHandCursor }
+                                            TapHandler { onTapped: win.printIncludeImages = !win.printIncludeImages }
+                                        }
+                                    }
+
+                                    // Include footer totals
+                                    RowLayout {
+                                        visible: backend.hasFooterRow
+                                        Layout.fillWidth: true
+                                        spacing: 8
+
+                                        Rectangle {
+                                            Layout.preferredWidth: 16
+                                            Layout.preferredHeight: 16
+                                            radius: Math.min(3, theme.radius)
+                                            color: win.printIncludeFooter ? theme.accent : win.surfaceInput
+                                            border.width: 1
+                                            border.color: win.printIncludeFooter ? theme.accent : win.borderStrong
+
+                                            Label {
+                                                visible: win.printIncludeFooter
+                                                anchors.centerIn: parent
+                                                text: "✓"
+                                                color: theme.accentForeground
+                                                font.pixelSize: 10
+                                                font.weight: Font.Bold
+                                            }
+                                            HoverHandler { cursorShape: Qt.PointingHandCursor }
+                                            TapHandler { onTapped: win.printIncludeFooter = !win.printIncludeFooter }
+                                        }
+                                        Label {
+                                            Layout.fillWidth: true
+                                            text: qsTr("Include totals row")
+                                            color: win.textSecondary
+                                            font.pixelSize: 12
+                                            elide: Text.ElideRight
+                                            HoverHandler { cursorShape: Qt.PointingHandCursor }
+                                            TapHandler { onTapped: win.printIncludeFooter = !win.printIncludeFooter }
+                                        }
+                                    }
+
+                                    // Include record numbers
+                                    RowLayout {
+                                        Layout.fillWidth: true
+                                        spacing: 8
+
+                                        Rectangle {
+                                            Layout.preferredWidth: 16
+                                            Layout.preferredHeight: 16
+                                            radius: Math.min(3, theme.radius)
+                                            color: win.printIncludeRecordNumbers ? theme.accent : win.surfaceInput
+                                            border.width: 1
+                                            border.color: win.printIncludeRecordNumbers ? theme.accent : win.borderStrong
+
+                                            Label {
+                                                visible: win.printIncludeRecordNumbers
+                                                anchors.centerIn: parent
+                                                text: "✓"
+                                                color: theme.accentForeground
+                                                font.pixelSize: 10
+                                                font.weight: Font.Bold
+                                            }
+                                            HoverHandler { cursorShape: Qt.PointingHandCursor }
+                                            TapHandler { onTapped: win.printIncludeRecordNumbers = !win.printIncludeRecordNumbers }
+                                        }
+                                        Label {
+                                            Layout.fillWidth: true
+                                            text: qsTr("Include record numbers")
+                                            color: win.textSecondary
+                                            font.pixelSize: 12
+                                            elide: Text.ElideRight
+                                            HoverHandler { cursorShape: Qt.PointingHandCursor }
+                                            TapHandler { onTapped: win.printIncludeRecordNumbers = !win.printIncludeRecordNumbers }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+
+                        // Right Live Preview Pane
+                        ColumnLayout {
+                            Layout.fillWidth: true
+                            Layout.fillHeight: true
+                            spacing: 10
+
+                            Rectangle {
+                                id: previewBackdrop
+                                Layout.fillWidth: true
+                                Layout.fillHeight: true
+                                radius: Math.min(6, theme.radius)
+                                color: win.surfaceAlt
+                                border.width: 1
+                                border.color: win.borderSubtle
+                                clip: true
+
+                                readonly property real availW: Math.max(40, width - 28)
+                                readonly property real availH: Math.max(40, height - 28)
+                                readonly property real aspect: printPreviewItem.pageAspectRatio
+                                readonly property real sheetW: (availW / availH > aspect) ? (availH * aspect) : availW
+                                readonly property real sheetH: sheetW / aspect
+
+                                Rectangle {
+                                    anchors.centerIn: parent
+                                    width: Math.round(previewBackdrop.sheetW) + 2
+                                    height: Math.round(previewBackdrop.sheetH) + 2
+                                    color: "white"
+                                    border.width: 1
+                                    border.color: win.borderStrong
+
+                                    PrintPreviewItem {
+                                        id: printPreviewItem
+                                        objectName: "printPreviewItem"
+                                        anchors.fill: parent
+                                        anchors.margins: 1
+                                        sourceBackend: backend
+                                        active: win.printDialogVisible
+                                        scope: win.printScope
+                                        layoutMode: win.printLayoutMode
+                                        orientation: win.printOrientation
+                                        paperSize: win.printPaperSize
+                                        includeImages: win.printIncludeImages
+                                        includeFooter: win.printIncludeFooter
+                                        includeRecordNumbers: win.printIncludeRecordNumbers
+                                        accentColor: theme.accent
+                                        language: translator.language
+                                    }
+                                }
+                            }
+
+                            // Pagination & summary bar
+                            RowLayout {
+                                Layout.fillWidth: true
+                                spacing: 8
+
+                                Label {
+                                    text: {
+                                        var _ = translator.language
+                                        return qsTr("%n records", "", printPreviewItem.recordCount)
+                                            + " · " + qsTr("%n pages", "", Math.max(1, printPreviewItem.pageCount))
+                                    }
+                                    color: win.textMuted
+                                    font.pixelSize: 12
+                                }
+
+                                Item { Layout.fillWidth: true }
+
+                                Rectangle {
+                                    objectName: "printPrevPageBtn"
+                                    Layout.preferredWidth: 28
+                                    Layout.preferredHeight: 28
+                                    radius: Math.min(4, theme.radius)
+                                    readonly property bool canPrev: printPreviewItem.currentPage > 0
+                                    opacity: canPrev ? 1.0 : 0.4
+                                    color: (prevPgHover.hovered && canPrev) ? win.surfaceButtonHover : win.surfaceButton
+                                    border.width: 1
+                                    border.color: win.borderDefault
+
+                                    Label {
+                                        anchors.centerIn: parent
+                                        text: "‹"
+                                        color: win.textPrimary
+                                        font.pixelSize: 15
+                                    }
+                                    HoverHandler { id: prevPgHover; cursorShape: parent.canPrev ? Qt.PointingHandCursor : Qt.ArrowCursor }
+                                    TapHandler {
+                                        enabled: parent.canPrev
+                                        onTapped: printPreviewItem.currentPage = printPreviewItem.currentPage - 1
+                                    }
+                                }
+
+                                Label {
+                                    text: {
+                                        var _ = translator.language
+                                        return qsTr("Page %1 of %2")
+                                            .arg(Number(printPreviewItem.currentPage + 1).toLocaleString(Qt.locale(), 'f', 0))
+                                            .arg(Number(Math.max(1, printPreviewItem.pageCount)).toLocaleString(Qt.locale(), 'f', 0))
+                                    }
+                                    color: win.textSecondary
+                                    font.pixelSize: 12
+                                }
+
+                                Rectangle {
+                                    objectName: "printNextPageBtn"
+                                    Layout.preferredWidth: 28
+                                    Layout.preferredHeight: 28
+                                    radius: Math.min(4, theme.radius)
+                                    readonly property bool canNext: printPreviewItem.currentPage + 1 < printPreviewItem.pageCount
+                                    opacity: canNext ? 1.0 : 0.4
+                                    color: (nextPgHover.hovered && canNext) ? win.surfaceButtonHover : win.surfaceButton
+                                    border.width: 1
+                                    border.color: win.borderDefault
+
+                                    Label {
+                                        anchors.centerIn: parent
+                                        text: "›"
+                                        color: win.textPrimary
+                                        font.pixelSize: 15
+                                    }
+                                    HoverHandler { id: nextPgHover; cursorShape: parent.canNext ? Qt.PointingHandCursor : Qt.ArrowCursor }
+                                    TapHandler {
+                                        enabled: parent.canNext
+                                        onTapped: printPreviewItem.currentPage = printPreviewItem.currentPage + 1
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    // Bottom Action Bar
+                    RowLayout {
+                        Layout.fillWidth: true
+                        spacing: 10
+
+                        DialogButton {
+                            text: qsTr("Cancel")
+                            onClicked: win.closePrintDialog()
+                        }
+
+                        Item { Layout.fillWidth: true }
+
+                        DialogButton {
+                            id: printSavePdfBtn
+                            objectName: "printSavePdfBtn"
+                            text: qsTr("Save PDF…")
+                            enabled: printPreviewItem.recordCount > 0
+                            onClicked: win.triggerSavePdf()
+                        }
+
+                        DialogButton {
+                            id: printSubmitBtn
+                            objectName: "printSubmitBtn"
+                            primary: true
+                            text: qsTr("Print…")
+                            enabled: printPreviewItem.recordCount > 0
+                            onClicked: win.triggerPrint()
                         }
                     }
                 }

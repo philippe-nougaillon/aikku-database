@@ -14,6 +14,7 @@ A keyboard-first custom SQLite tables and collections manager for Linux (Omarchy
 - **Dynamic Record Forms**: Automatically builds and sizes an input form from each table's ordered attributes with required-field validation and "Save & add another" (`submit_and_refill`).
 - **Adaptive Data Grid**: Auto-sizes columns to fit headers, cell values, and footer totals with horizontal scrolling (`Shift` + scroll wheel or trackpad) for wide tables, and right-aligns numeric columns (`Number`, `Euros`, and `Formula`) across headers, rows, and footers.
 - **Search, Quick Filters & Sorting**: Full-text search across records (matching attachment filenames instead of internal IDs), per-attribute quick filters (`filtre` flag) and date-range filters, column sorting, and sticky footer `Sum` / `Average` aggregations.
+- **Record Selection, Printing & PDF Reports**: Check individual records (or toggle all visible rows) in any table and print them via the native XDG print portal (`Ctrl+P`) or save them directly to PDF. Choose between a clean **Table list** or **Record cards** layout with live WYSIWYG page preview, automatic Portrait/Landscape orientation, embedded thumbnails, status badges, and recomputed `Sum` / `Avg` totals for the selected records.
 - **CSV Import & Export**: Import CSV files into a new table (auto-detecting `Text`, `Number`, `Date`, and `Yes / No` columns) or export any table to CSV.
 - **Single SQLite Database**: Stores all tables, fields, values, and embedded image/file blobs in `~/.local/share/aikku-database/aikku-database.sqlite` (or any `.sqlite` file passed on the command line or opened via the XDG desktop portal).
 - **Password Encryption & Auto-Lock**: Optionally encrypt any `.sqlite` database file at rest with `libsodium` (Argon2id key derivation + XChaCha20-Poly1305 authenticated encryption), leaving all tables, records, images, and attachments unreadable without your password. Set, change, or remove a password per database (`P`), lock on demand (`L`), and auto-lock after configurable inactivity (default 5 minutes).
@@ -64,6 +65,8 @@ Any `.sqlite` database can be encrypted at rest independently so its tables, rec
 | `Space` | Add a new record (or create a table / define attributes when empty) |
 | `Enter` | Edit the selected record |
 | `Up` / `Down` | Select previous / next record |
+| `S` | Check / uncheck the current record for printing |
+| `Ctrl+A` | Check / uncheck all visible records |
 | `X` / `Delete` | Delete the selected record |
 | `N` | Create a new table |
 | `R` | Rename or edit the current table |
@@ -72,6 +75,7 @@ Any `.sqlite` database can be encrypted at rest independently so its tables, rec
 | `/` | Focus the search box |
 | `I` | Import a CSV file into a table |
 | `E` | Export the current table to CSV |
+| `Ctrl+P` | Print selected or filtered records (with live preview & Save PDF) |
 | `O` | Open a SQLite database file |
 | `P` | Password & auto-lock settings (encrypt, change, or remove password) |
 | `L` | Lock the current encrypted database |
@@ -90,6 +94,7 @@ aikku-database tables [--db <path>] [--password-env <VAR>] [--json]
 aikku-database check [--db <path>] [--password-env <VAR>] [--json]
 aikku-database import <file.csv> [--db <path>] [--password-env <VAR>] [--json]
 aikku-database export <table-name> <output.csv> [--db <path>] [--password-env <VAR>] [--json]
+aikku-database print <table-name> <output.pdf> [--records 1,2,3] [--layout table|cards] [--orientation auto|portrait|landscape] [--paper a4|letter] [--db <path>] [--password-env <VAR>] [--json]
 aikku-database skill [install]
 ```
 
