@@ -85,6 +85,7 @@ int main(int argc, char *argv[]) {
     QString initialDbPath;
     QString initialCsvPath;
     QString screenshotPath;
+    QString demoPreset;
     bool loadDemo = false;
 
     for (int i = 1; i < args.size(); ++i) {
@@ -97,6 +98,10 @@ int main(int argc, char *argv[]) {
             screenshotPath = args.at(++i);
         } else if (a == QLatin1String("--demo")) {
             loadDemo = true;
+            demoPreset = QStringLiteral("inventory");
+        } else if (a.startsWith(QLatin1String("--demo="))) {
+            loadDemo = true;
+            demoPreset = a.mid(7);
         } else if (!a.startsWith(QLatin1String("-"))) {
             if (a.endsWith(QLatin1String(".csv"), Qt::CaseInsensitive))
                 initialCsvPath = a;
@@ -123,7 +128,7 @@ int main(int argc, char *argv[]) {
     app.installEventFilter(&activityFilter);
 
     if (loadDemo && !backend.isLocked() && backend.tableCount() == 0) {
-        backend.createSampleTable();
+        backend.createSampleTable(demoPreset);
         backend.clearMessages();
     }
     if (!initialCsvPath.isEmpty() && !backend.isLocked())

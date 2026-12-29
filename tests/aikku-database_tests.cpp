@@ -462,8 +462,8 @@ private slots:
         QCOMPARE(backend.fields().first().toMap().value("datatype").toString(), QString("Image"));
         QVERIFY(backend.records().first().toMap().value("cells").toList().first().toMap().value("imageUrl").toString().startsWith("image://aikku/"));
 
-        QVERIFY(backend.createSampleTable("cars") > 0);
-        QCOMPARE(backend.currentTableName(), QString("Cars"));
+        QVERIFY(backend.createSampleTable("vinyl_records") > 0);
+        QCOMPARE(backend.currentTableName(), QString("Vinyl Records"));
         QCOMPARE(backend.recordCount(), 12);
         QVERIFY(backend.records().first().toMap().value("cells").toList().first().toMap().value("imageUrl").toString().startsWith("image://aikku/"));
 
@@ -971,8 +971,12 @@ private slots:
         auto *samplePanel = findVisualItem(window->contentItem(), "sampleDialogPanel");
         auto *sampleCloseBtn = findVisualItem(window->contentItem(), "sampleDialogCloseBtn");
         auto *flowersCard = findVisualItem(window->contentItem(), "samplePresetCard_flowers");
-        QVERIFY(samplePanel != nullptr && sampleCloseBtn != nullptr && flowersCard != nullptr);
+        auto *vinylCard = findVisualItem(window->contentItem(), "samplePresetCard_vinyl_records");
+        auto *carsCard = findVisualItem(window->contentItem(), "samplePresetCard_cars");
+        QVERIFY(samplePanel != nullptr && sampleCloseBtn != nullptr && flowersCard != nullptr && vinylCard != nullptr);
+        QVERIFY(carsCard == nullptr);
         QVERIFY(flowersCard->isVisible());
+        QVERIFY(vinylCard->isVisible());
         const QPointF closeTopRight = sampleCloseBtn->mapToItem(samplePanel, QPointF(sampleCloseBtn->width(), 0));
         QVERIFY2(closeTopRight.x() <= samplePanel->width() - 16 && closeTopRight.x() >= samplePanel->width() - 24
                  && closeTopRight.y() >= 16 && closeTopRight.y() <= 24,

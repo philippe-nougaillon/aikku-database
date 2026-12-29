@@ -4002,11 +4002,11 @@ ApplicationWindow {
                                         bg: ""
                                     },
                                     {
-                                        key: "cars",
-                                        title: qsTr("Cars"),
-                                        meta: qsTr("12 items · Showroom, horsepower & pricing"),
-                                        preview: "qrc:/samples/car-sports.jpg",
-                                        accent: "#38bdf8",
+                                        key: "vinyl_records",
+                                        title: qsTr("Vinyl Records"),
+                                        meta: qsTr("12 items · Albums, genres, condition & value"),
+                                        preview: "qrc:/samples/vinyl-rock.jpg",
+                                        accent: "#f59e0b",
                                         bg: ""
                                     },
                                     {

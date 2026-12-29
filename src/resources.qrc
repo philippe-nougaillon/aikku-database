@@ -73,10 +73,10 @@
         <file alias="samples/flower-tulip.jpg">samples/flower-tulip.jpg</file>
         <file alias="samples/flower-lavender.jpg">samples/flower-lavender.jpg</file>
         <file alias="samples/flower-orchid.jpg">samples/flower-orchid.jpg</file>
-        <file alias="samples/car-sports.jpg">samples/car-sports.jpg</file>
-        <file alias="samples/car-electric.jpg">samples/car-electric.jpg</file>
-        <file alias="samples/car-suv.jpg">samples/car-suv.jpg</file>
-        <file alias="samples/car-classic.jpg">samples/car-classic.jpg</file>
+        <file alias="samples/vinyl-jazz.jpg">samples/vinyl-jazz.jpg</file>
+        <file alias="samples/vinyl-rock.jpg">samples/vinyl-rock.jpg</file>
+        <file alias="samples/vinyl-electronic.jpg">samples/vinyl-electronic.jpg</file>
+        <file alias="samples/vinyl-classical.jpg">samples/vinyl-classical.jpg</file>
         <file alias="samples/sport-shoes.jpg">samples/sport-shoes.jpg</file>
         <file alias="samples/sport-shoes-coral.jpg">samples/sport-shoes-coral.jpg</file>
         <file alias="samples/sport-jacket.jpg">samples/sport-jacket.jpg</file>

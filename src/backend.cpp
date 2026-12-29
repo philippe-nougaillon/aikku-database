@@ -1763,31 +1763,31 @@ int Backend::createSampleTable(const QString &preset) {
             {QStringLiteral("flower-lavender.jpg"), QStringLiteral("Wild Alpine Lavender"), QStringLiteral("Autumn"), QStringLiteral("Rare"), QStringLiteral("18"), QStringLiteral("4.50"), QStringLiteral("81"), QStringLiteral("5")},
             {QStringLiteral("flower-orchid.jpg"), QStringLiteral("Moonlight Phalaenopsis"), QStringLiteral("Winter"), QStringLiteral("In Bloom"), QStringLiteral("12"), QStringLiteral("24.00"), QStringLiteral("288"), QStringLiteral("4")},
         };
-    } else if (key == QLatin1String("cars")) {
-        tableTitle = tr("Cars");
+    } else if (key == QLatin1String("vinyl_records")) {
+        tableTitle = tr("Vinyl Records");
         fieldDefs = {
-            {QStringLiteral("Photo"), QStringLiteral("Image"), {}, false, false, {}, QStringLiteral("Vehicle photo")},
-            {QStringLiteral("Model"), QStringLiteral("Text"), {}, true, false, {}, QStringLiteral("Make and model")},
-            {QStringLiteral("Type"), QStringLiteral("List"), QStringLiteral("Sports, Electric, SUV, Classic"), false, true, {}, QStringLiteral("Body style")},
-            {QStringLiteral("Status"), QStringLiteral("Status"), QStringLiteral("Available:green, Reserved:blue, Service:yellow, Sold:gray"), false, true, {}, QStringLiteral("Showroom status")},
-            {QStringLiteral("Year"), QStringLiteral("Number"), {}, true, false, {}, QStringLiteral("Model year")},
-            {QStringLiteral("Power (HP)"), QStringLiteral("Number"), {}, true, false, QStringLiteral("Average"), QStringLiteral("Horsepower")},
-            {QStringLiteral("Price"), QStringLiteral("Euros"), {}, true, false, QStringLiteral("Sum"), QStringLiteral("Price in EUR")},
-            {QStringLiteral("Rating"), QStringLiteral("Stars"), {}, false, false, {}, QStringLiteral("Condition rating 1-5")},
+            {QStringLiteral("Cover"), QStringLiteral("Image"), {}, false, false, {}, QStringLiteral("Album cover & vinyl photo")},
+            {QStringLiteral("Album"), QStringLiteral("Text"), {}, true, false, {}, QStringLiteral("Album title")},
+            {QStringLiteral("Artist"), QStringLiteral("Text"), {}, true, false, {}, QStringLiteral("Artist or band")},
+            {QStringLiteral("Genre"), QStringLiteral("List"), QStringLiteral("Jazz, Rock, Electronic, Classical"), false, true, {}, QStringLiteral("Musical genre")},
+            {QStringLiteral("Condition"), QStringLiteral("Status"), QStringLiteral("Mint:green, Near Mint:blue, Very Good:yellow, Good:gray"), false, true, {}, QStringLiteral("Vinyl & sleeve grade")},
+            {QStringLiteral("Year"), QStringLiteral("Number"), {}, true, false, {}, QStringLiteral("Release year")},
+            {QStringLiteral("Price"), QStringLiteral("Euros"), {}, true, false, QStringLiteral("Sum"), QStringLiteral("Estimated value in EUR")},
+            {QStringLiteral("Rating"), QStringLiteral("Stars"), {}, false, false, {}, QStringLiteral("Personal rating 1-5")},
         };
         sampleRows = {
-            {QStringLiteral("car-sports.jpg"), QStringLiteral("Porsche 911 Carrera"), QStringLiteral("Sports"), QStringLiteral("Available"), QStringLiteral("2025"), QStringLiteral("394"), QStringLiteral("128500"), QStringLiteral("5")},
-            {QStringLiteral("car-electric.jpg"), QStringLiteral("Audi e-tron GT"), QStringLiteral("Electric"), QStringLiteral("Available"), QStringLiteral("2025"), QStringLiteral("523"), QStringLiteral("106900"), QStringLiteral("5")},
-            {QStringLiteral("car-suv.jpg"), QStringLiteral("Land Rover Defender 110"), QStringLiteral("SUV"), QStringLiteral("Available"), QStringLiteral("2024"), QStringLiteral("400"), QStringLiteral("84500"), QStringLiteral("5")},
-            {QStringLiteral("car-classic.jpg"), QStringLiteral("Jaguar E-Type Series 1"), QStringLiteral("Classic"), QStringLiteral("Reserved"), QStringLiteral("1964"), QStringLiteral("265"), QStringLiteral("165000"), QStringLiteral("5")},
-            {QStringLiteral("car-sports.jpg"), QStringLiteral("Porsche 911 GT3"), QStringLiteral("Sports"), QStringLiteral("Reserved"), QStringLiteral("2025"), QStringLiteral("510"), QStringLiteral("198000"), QStringLiteral("5")},
-            {QStringLiteral("car-electric.jpg"), QStringLiteral("Porsche Taycan 4S"), QStringLiteral("Electric"), QStringLiteral("Available"), QStringLiteral("2025"), QStringLiteral("590"), QStringLiteral("118400"), QStringLiteral("5")},
-            {QStringLiteral("car-suv.jpg"), QStringLiteral("Rivian R1S Dual"), QStringLiteral("SUV"), QStringLiteral("Service"), QStringLiteral("2024"), QStringLiteral("665"), QStringLiteral("89900"), QStringLiteral("4")},
-            {QStringLiteral("car-classic.jpg"), QStringLiteral("Ferrari 250 GT Lusso"), QStringLiteral("Classic"), QStringLiteral("Sold"), QStringLiteral("1963"), QStringLiteral("240"), QStringLiteral("1450000"), QStringLiteral("5")},
-            {QStringLiteral("car-sports.jpg"), QStringLiteral("Alpine A110 R"), QStringLiteral("Sports"), QStringLiteral("Available"), QStringLiteral("2024"), QStringLiteral("300"), QStringLiteral("105000"), QStringLiteral("5")},
-            {QStringLiteral("car-electric.jpg"), QStringLiteral("Polestar 2 Long Range"), QStringLiteral("Electric"), QStringLiteral("Available"), QStringLiteral("2025"), QStringLiteral("421"), QStringLiteral("58900"), QStringLiteral("4")},
-            {QStringLiteral("car-suv.jpg"), QStringLiteral("Mercedes G 580 EQ"), QStringLiteral("SUV"), QStringLiteral("Reserved"), QStringLiteral("2025"), QStringLiteral("587"), QStringLiteral("148000"), QStringLiteral("5")},
-            {QStringLiteral("car-classic.jpg"), QStringLiteral("Alfa Romeo Giulia GTA"), QStringLiteral("Classic"), QStringLiteral("Service"), QStringLiteral("1966"), QStringLiteral("170"), QStringLiteral("210000"), QStringLiteral("4")},
+            {QStringLiteral("vinyl-jazz.jpg"), QStringLiteral("Kind of Blue"), QStringLiteral("Miles Davis"), QStringLiteral("Jazz"), QStringLiteral("Near Mint"), QStringLiteral("1959"), QStringLiteral("68"), QStringLiteral("5")},
+            {QStringLiteral("vinyl-rock.jpg"), QStringLiteral("The Dark Side of the Moon"), QStringLiteral("Pink Floyd"), QStringLiteral("Rock"), QStringLiteral("Mint"), QStringLiteral("1973"), QStringLiteral("85"), QStringLiteral("5")},
+            {QStringLiteral("vinyl-electronic.jpg"), QStringLiteral("Discovery"), QStringLiteral("Daft Punk"), QStringLiteral("Electronic"), QStringLiteral("Near Mint"), QStringLiteral("2001"), QStringLiteral("62"), QStringLiteral("5")},
+            {QStringLiteral("vinyl-classical.jpg"), QStringLiteral("Goldberg Variations"), QStringLiteral("Glenn Gould"), QStringLiteral("Classical"), QStringLiteral("Very Good"), QStringLiteral("1981"), QStringLiteral("45"), QStringLiteral("5")},
+            {QStringLiteral("vinyl-jazz.jpg"), QStringLiteral("A Love Supreme"), QStringLiteral("John Coltrane"), QStringLiteral("Jazz"), QStringLiteral("Mint"), QStringLiteral("1965"), QStringLiteral("74"), QStringLiteral("5")},
+            {QStringLiteral("vinyl-rock.jpg"), QStringLiteral("Rumours"), QStringLiteral("Fleetwood Mac"), QStringLiteral("Rock"), QStringLiteral("Very Good"), QStringLiteral("1977"), QStringLiteral("42"), QStringLiteral("5")},
+            {QStringLiteral("vinyl-electronic.jpg"), QStringLiteral("Trans-Europe Express"), QStringLiteral("Kraftwerk"), QStringLiteral("Electronic"), QStringLiteral("Near Mint"), QStringLiteral("1977"), QStringLiteral("58"), QStringLiteral("5")},
+            {QStringLiteral("vinyl-classical.jpg"), QStringLiteral("The Four Seasons (Recomposed)"), QStringLiteral("Max Richter"), QStringLiteral("Classical"), QStringLiteral("Mint"), QStringLiteral("2012"), QStringLiteral("36"), QStringLiteral("4")},
+            {QStringLiteral("vinyl-jazz.jpg"), QStringLiteral("Head Hunters"), QStringLiteral("Herbie Hancock"), QStringLiteral("Jazz"), QStringLiteral("Good"), QStringLiteral("1973"), QStringLiteral("34"), QStringLiteral("4")},
+            {QStringLiteral("vinyl-rock.jpg"), QStringLiteral("OK Computer"), QStringLiteral("Radiohead"), QStringLiteral("Rock"), QStringLiteral("Near Mint"), QStringLiteral("1997"), QStringLiteral("54"), QStringLiteral("5")},
+            {QStringLiteral("vinyl-electronic.jpg"), QStringLiteral("Selected Ambient Works 85-92"), QStringLiteral("Aphex Twin"), QStringLiteral("Electronic"), QStringLiteral("Mint"), QStringLiteral("1992"), QStringLiteral("48"), QStringLiteral("5")},
+            {QStringLiteral("vinyl-classical.jpg"), QStringLiteral("Cello Suites"), QStringLiteral("Yo-Yo Ma"), QStringLiteral("Classical"), QStringLiteral("Near Mint"), QStringLiteral("1983"), QStringLiteral("39"), QStringLiteral("4")},
         };
     } else if (key == QLatin1String("sportswear")) {
         tableTitle = tr("Sportswear");
