@@ -475,23 +475,189 @@ QString SqlAssistant::buildSchemaPrompt(const QList<TableData> &tables,
 }
 
 QString SqlAssistant::buildSystemPrompt(const QString &schemaDdl, const QString &currentTableName) {
-    const QString quotedActive = currentTableName.isEmpty()
-                                     ? QStringLiteral("\"Table\"")
-                                     : quoteIdent(currentTableName);
     QString sys;
     sys += QStringLiteral(
-        "You translate natural-language questions into a single read-only SQLite SELECT query.\n"
+        "Translate the user's question into ONE read-only SQLite SELECT query for the schema below.\n"
         "Rules:\n"
-        "1. Output ONLY the SQLite query. No explanation, no markdown fences, no extra text.\n"
-        "2. Use ONLY SELECT or WITH ... SELECT. Never use INSERT, UPDATE, DELETE, DROP, ALTER, or PRAGMA.\n"
-        "3. ALWAYS double-quote every table and column name exactly as shown in the schema (e.g. SELECT * FROM %1 WHERE \"Price\" > 50).\n"
-        "4. Query ONLY the tables listed in the schema below. Default to %1.\n"
-        "5. When returning individual rows (not GROUP BY / COUNT / SUM / AVG summaries), use SELECT * or include record_index as the first column.\n"
-        "6. For case-insensitive text matching, use LOWER(col) LIKE '%term%'.\n"
-        "7. For Yes/No columns, compare against 1 (Yes) or 0 (No). For Euros/Number/Formula columns, compare numerically (no € symbol).\n\n"
-        "Database schema:\n").arg(quotedActive);
+        "1. Output ONLY the SQL query. No explanation, no markdown fences, no extra text.\n"
+        "2. Use ONLY SELECT or WITH ... SELECT. Never modify data.\n"
+        "3. Wrap table and column names with spaces or special characters in double quotes.\n"
+        "4. Query ONLY tables present in the schema");
+    if (!currentTableName.isEmpty())
+        sys += QStringLiteral(" (active table: %1)").arg(quoteIdent(currentTableName));
+    sys += QStringLiteral(
+        ".\n"
+        "5. For row lookups, return SELECT * (or include record_index first). For totals, averages, or counts, use SUM/AVG/COUNT and GROUP BY.\n"
+        "6. For case-insensitive text matching use LOWER(col) LIKE '%term%'. For Yes/No columns use 1 (Yes) or 0 (No). Compare numeric/Euros columns as numbers without €.\n\n"
+        "Schema:\n");
     sys += schemaDdl;
     return sys;
+}
+
+QString SqlAssistant::fixUnquotedIdentifiers(const QString &sql, const QList<TableData> &preparedTables) {
+    if (sql.trimmed().isEmpty() || preparedTables.isEmpty())
+        return sql;
+
+    // Collect every known identifier (table names & column names) along with
+    // multi-word and snake_case variants so unquoted identifiers like
+    // `FROM Vinyl Records` or `FROM vinyl_records` or `ORDER BY Annual Value`
+    // are safely rewritten to valid double-quoted SQLite identifiers.
+    struct IdentRule {
+        QString pattern;     // raw unquoted text to match (case-insensitive)
+        QString replacement; // canonical double-quoted identifier
+    };
+    QList<IdentRule> rules;
+    QSet<QString> seenPatterns;
+    QSet<QString> exactSingleWords;
+
+    auto registerIdent = [&](const QString &name) {
+        const QString trimmed = name.trimmed();
+        if (trimmed.isEmpty())
+            return;
+        const bool needsQuotes = trimmed.contains(QLatin1Char(' ')) ||
+                                 trimmed.contains(QLatin1Char('-')) ||
+                                 trimmed.contains(QLatin1Char('/')) ||
+                                 trimmed.contains(QLatin1Char('.'));
+        if (!needsQuotes) {
+            exactSingleWords.insert(trimmed.toLower());
+            return;
+        }
+        const QString quoted = quoteIdent(trimmed);
+        const QString lower = trimmed.toLower();
+        if (!seenPatterns.contains(lower)) {
+            seenPatterns.insert(lower);
+            rules.append({trimmed, quoted});
+        }
+        // Also map snake_case guess (e.g. vinyl_records -> "Vinyl Records").
+        QString snake = trimmed;
+        snake.replace(QRegularExpression(QStringLiteral("[\\s\\-/]+")), QStringLiteral("_"));
+        const QString snakeLower = snake.toLower();
+        if (snakeLower != lower && !seenPatterns.contains(snakeLower)) {
+            seenPatterns.insert(snakeLower);
+            rules.append({snake, quoted});
+        }
+    };
+
+    for (const TableData &t : preparedTables) {
+        registerIdent(t.name);
+        for (const ColumnSpec &c : t.columns)
+            registerIdent(c.name);
+    }
+
+    // Remove any snake_case rule that collides with a real single-word identifier.
+    rules.erase(std::remove_if(rules.begin(), rules.end(), [&](const IdentRule &r) {
+        return !r.pattern.contains(QLatin1Char(' ')) && exactSingleWords.contains(r.pattern.toLower());
+    }), rules.end());
+
+    // Longest patterns first so "Annual Value" matches before any shorter substring.
+    std::sort(rules.begin(), rules.end(), [](const IdentRule &a, const IdentRule &b) {
+        return a.pattern.size() > b.pattern.size();
+    });
+
+    auto isWordChar = [](QChar c) {
+        return c.isLetterOrNumber() || c == QLatin1Char('_');
+    };
+
+    QString out;
+    out.reserve(sql.size() + 32);
+    const int n = sql.size();
+    int i = 0;
+    while (i < n) {
+        const QChar c = sql.at(i);
+
+        // Preserve line comments verbatim.
+        if (c == QLatin1Char('-') && i + 1 < n && sql.at(i + 1) == QLatin1Char('-')) {
+            const int start = i;
+            i += 2;
+            while (i < n && sql.at(i) != QLatin1Char('\n'))
+                ++i;
+            out += sql.mid(start, i - start);
+            continue;
+        }
+        // Preserve block comments verbatim.
+        if (c == QLatin1Char('/') && i + 1 < n && sql.at(i + 1) == QLatin1Char('*')) {
+            const int start = i;
+            i += 2;
+            while (i + 1 < n && !(sql.at(i) == QLatin1Char('*') && sql.at(i + 1) == QLatin1Char('/')))
+                ++i;
+            i = qMin(n, i + 2);
+            out += sql.mid(start, i - start);
+            continue;
+        }
+        // Preserve single-quoted string literals verbatim.
+        if (c == QLatin1Char('\'')) {
+            const int start = i;
+            ++i;
+            while (i < n) {
+                if (sql.at(i) == QLatin1Char('\'')) {
+                    if (i + 1 < n && sql.at(i + 1) == QLatin1Char('\'')) {
+                        i += 2;
+                        continue;
+                    }
+                    ++i;
+                    break;
+                }
+                ++i;
+            }
+            out += sql.mid(start, i - start);
+            continue;
+        }
+        // Preserve already double-quoted identifiers verbatim (except normalize snake_case inside quotes if exact match missing).
+        if (c == QLatin1Char('"')) {
+            const int start = i;
+            ++i;
+            while (i < n) {
+                if (sql.at(i) == QLatin1Char('"')) {
+                    if (i + 1 < n && sql.at(i + 1) == QLatin1Char('"')) {
+                        i += 2;
+                        continue;
+                    }
+                    ++i;
+                    break;
+                }
+                ++i;
+            }
+            out += sql.mid(start, i - start);
+            continue;
+        }
+        // Convert MySQL-style backtick identifiers (`Vinyl Records`) to double quotes.
+        if (c == QLatin1Char('`')) {
+            const int start = i + 1;
+            ++i;
+            while (i < n && sql.at(i) != QLatin1Char('`'))
+                ++i;
+            const QString inner = sql.mid(start, i - start);
+            if (i < n)
+                ++i;
+            out += quoteIdent(inner);
+            continue;
+        }
+
+        // Check unquoted multi-word / snake_case identifier matches at word boundaries.
+        const bool prevIsWord = (i > 0 && isWordChar(sql.at(i - 1)));
+        bool matched = false;
+        if (!prevIsWord && isWordChar(c)) {
+            for (const IdentRule &rule : std::as_const(rules)) {
+                const int len = rule.pattern.size();
+                if (i + len <= n &&
+                    sql.mid(i, len).compare(rule.pattern, Qt::CaseInsensitive) == 0) {
+                    const bool nextIsWord = (i + len < n && isWordChar(sql.at(i + len)));
+                    if (!nextIsWord) {
+                        out += rule.replacement;
+                        i += len;
+                        matched = true;
+                        break;
+                    }
+                }
+            }
+        }
+        if (!matched) {
+            out += c;
+            ++i;
+        }
+    }
+
+    return out;
 }
 
 QString SqlAssistant::extractSqlFromResponse(const QString &rawResponse) {
@@ -611,6 +777,7 @@ SqlAssistant::QueryResult SqlAssistant::executeReadOnlySql(const QList<TableData
     // Always deduplicate table/column names with the active table placed first
     // so duplicate user table names (e.g. two "Inventory" tables) never fail CREATE TABLE.
     const QList<TableData> prepared = prepareTables(tables, currentTableId, currentTableName, false);
+    res.sql = fixUnquotedIdentifiers(res.sql, prepared);
     const QString connName = QStringLiteral("aikku_ai_mem_%1").arg(++s_memDbCounter);
 
     QString activeTableSqlName = currentTableName;

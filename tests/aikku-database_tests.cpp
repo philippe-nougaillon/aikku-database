@@ -1539,6 +1539,22 @@ private slots:
         QVERIFY(backend.aiResultRows().size() > 0);
         QCOMPARE(backend.aiMatchedRecordCount(), backend.aiResultRows().size());
 
+        // Regression test: unquoted multi-word table names (like `FROM Vinyl Records`)
+        // and snake_case guesses (`FROM vinyl_records`) or backticks are auto-quoted cleanly.
+        QVERIFY(backend.runAiSql("SELECT * FROM Vinyl Records WHERE Price > 50"));
+        QVERIFY2(backend.aiError().isEmpty(), qPrintable(backend.aiError()));
+        QVERIFY(backend.aiGeneratedSql().contains("\"Vinyl Records\""));
+        QVERIFY(backend.aiResultRows().size() > 0);
+        QCOMPARE(backend.aiMatchedRecordCount(), backend.aiResultRows().size());
+
+        QVERIFY(backend.runAiSql("SELECT * FROM vinyl_records WHERE Price > 50"));
+        QVERIFY2(backend.aiError().isEmpty(), qPrintable(backend.aiError()));
+        QVERIFY(backend.aiGeneratedSql().contains("\"Vinyl Records\""));
+
+        QVERIFY(backend.runAiSql("SELECT * FROM `Vinyl Records` WHERE Price > 50"));
+        QVERIFY2(backend.aiError().isEmpty(), qPrintable(backend.aiError()));
+        QVERIFY(backend.aiGeneratedSql().contains("\"Vinyl Records\""));
+
         // Switching back to Inventory clears previous table's AI result state.
         backend.selectTable(invId);
         QVERIFY(backend.aiGeneratedSql().isEmpty());

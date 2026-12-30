@@ -95,6 +95,7 @@ public:
                                      bool currentTableOnly = false);
     static QString buildSystemPrompt(const QString &schemaDdl, const QString &currentTableName);
     static QString extractSqlFromResponse(const QString &rawResponse);
+    static QString fixUnquotedIdentifiers(const QString &sql, const QList<TableData> &preparedTables);
     static bool validateReadOnlySql(const QString &sql, QString *errorOut = nullptr);
     static QueryResult executeReadOnlySql(const QList<TableData> &tables,
                                           int currentTableId,
