@@ -1,6 +1,7 @@
 #include "backend.h"
 
 #include <QBuffer>
+#include <QClipboard>
 #include <QColor>
 #include <QDate>
 #include <QDateTime>
@@ -260,8 +261,30 @@ Backend::Backend(const QString &databasePath, FilePicker *filePicker,
             }
             setNotice(tr("Saved PDF to %1.").arg(QFileInfo(local).fileName()));
         });
+        connect(m_filePicker, &FilePicker::modelOpenSelected, this, [this](const QUrl &url) {
+            const QString local = url.toLocalFile();
+            if (!local.isEmpty())
+                setAiModelPath(local);
+        });
         connect(m_filePicker, &FilePicker::failed, this, &Backend::setError);
     }
+
+    connect(&m_sqlAssistant, &SqlAssistant::stateChanged, this, &Backend::aiChanged);
+    connect(&m_sqlAssistant, &SqlAssistant::queryCompleted, this, [this](const SqlAssistant::QueryResult &res) {
+        applyQueryResult(res);
+    });
+    connect(&m_sqlAssistant, &SqlAssistant::queryFailed, this, [this](const QString &err, const QString &sql) {
+        if (!sql.isEmpty())
+            m_aiGeneratedSql = sql;
+        m_aiError = err;
+        m_aiResultColumns.clear();
+        m_aiResultRows.clear();
+        m_aiResultTotalRows = 0;
+        m_aiResultTruncated = false;
+        m_aiResultElapsedMs = 0.0;
+        m_aiMatchedRecordIndices.clear();
+        emit aiChanged();
+    });
 
     if (m_printService) {
         connect(m_printService, &PrintService::printSucceeded, this, [this](const QString &title) {
@@ -277,6 +300,14 @@ Backend::Backend(const QString &databasePath, FilePicker *filePicker,
     if (!cfgPath.isEmpty()) {
         QSettings settings(cfgPath, QSettings::IniFormat);
         m_autoLockMinutes = qBound(0, settings.value(QStringLiteral("security/autoLockMinutes"), kDefaultAutoLockMinutes).toInt(), 1440);
+        const QString savedMode = settings.value(QStringLiteral("ai/mode"), QStringLiteral("local")).toString();
+        m_sqlAssistant.setMode(savedMode);
+        const QString savedModel = settings.value(QStringLiteral("ai/modelPath")).toString();
+        if (!savedModel.isEmpty() && QFileInfo::exists(savedModel))
+            m_sqlAssistant.setModelPath(savedModel);
+        const QString savedUrl = settings.value(QStringLiteral("ai/serverUrl")).toString();
+        if (!savedUrl.isEmpty())
+            m_sqlAssistant.setServerUrl(savedUrl);
     }
 
     QString path = databasePath;
@@ -557,10 +588,24 @@ void Backend::clearInMemoryData() {
     m_searchText.clear();
     m_fieldFilters.clear();
     m_dateFilters.clear();
+    m_aiFilterActive = false;
+    m_aiFilterRecordIndices.clear();
+    m_aiFilterLabel.clear();
+    m_sqlAssistant.cancel();
+    m_aiPrompt.clear();
+    m_aiGeneratedSql.clear();
+    m_aiError.clear();
+    m_aiResultColumns.clear();
+    m_aiResultRows.clear();
+    m_aiResultTotalRows = 0;
+    m_aiResultTruncated = false;
+    m_aiResultElapsedMs = 0.0;
+    m_aiMatchedRecordIndices.clear();
     m_sortFieldId = 0;
     m_sortAscending = false;
     m_undoStack.clear();
     m_redoStack.clear();
+    emit aiChanged();
 }
 
 bool Backend::initDatabase(const QString &path) {
@@ -1142,10 +1187,12 @@ void Backend::reloadFieldsAndRecords() {
         return QString();
     };
 
-    // 3. Apply search and field/date filters.
+    // 3. Apply search, AI query filter, and field/date filters.
     const QString needle = m_searchText.trimmed();
     QList<int> filteredIndices;
     for (int recIdx : std::as_const(allRecordIndices)) {
+        if (m_aiFilterActive && !m_aiFilterRecordIndices.contains(recIdx))
+            continue;
         const auto &bucket = buckets[recIdx];
 
         if (!needle.isEmpty()) {
@@ -1609,6 +1656,8 @@ void Backend::setSearchText(const QString &text) {
 }
 
 bool Backend::hasActiveFilters() const {
+    if (m_aiFilterActive)
+        return true;
     if (!m_searchText.trimmed().isEmpty())
         return true;
     for (const QString &val : m_fieldFilters) {
@@ -1736,6 +1785,9 @@ void Backend::selectTable(int tableId) {
             m_searchText.clear();
             m_fieldFilters.clear();
             m_dateFilters.clear();
+            m_aiFilterActive = false;
+            m_aiFilterRecordIndices.clear();
+            m_aiFilterLabel.clear();
             m_checkedRecordIndices.clear();
             m_sortFieldId = 0;
             m_sortAscending = !m_currentTableLifo;
@@ -2639,6 +2691,9 @@ void Backend::clearFilters() {
     m_searchText.clear();
     m_fieldFilters.clear();
     m_dateFilters.clear();
+    m_aiFilterActive = false;
+    m_aiFilterRecordIndices.clear();
+    m_aiFilterLabel.clear();
     emit filtersChanged();
     reloadFieldsAndRecords();
 }
@@ -3906,4 +3961,300 @@ QString Backend::statusBadgeColor(const QString &colorName) {
     if (key == QLatin1String("noir") || key == QLatin1String("black") || key == QLatin1String("dark"))
         return QStringLiteral("#1f2937");
     return QStringLiteral("#4b5563");
+}
+
+// --- Text-to-SQL (llama.cpp) ---
+
+void Backend::saveAiSettings() const {
+    const QString cfgPath = settingsFilePath();
+    if (cfgPath.isEmpty())
+        return;
+    QSettings settings(cfgPath, QSettings::IniFormat);
+    settings.setValue(QStringLiteral("ai/mode"), m_sqlAssistant.mode());
+    settings.setValue(QStringLiteral("ai/modelPath"), m_sqlAssistant.modelPath());
+    settings.setValue(QStringLiteral("ai/serverUrl"), m_sqlAssistant.serverUrl());
+    settings.sync();
+}
+
+void Backend::setAiMode(const QString &mode) {
+    m_sqlAssistant.setMode(mode);
+    saveAiSettings();
+}
+
+void Backend::setAiModelPath(const QString &path) {
+    m_sqlAssistant.setModelPath(path);
+    saveAiSettings();
+}
+
+QString Backend::aiModelName() const {
+    const QString p = m_sqlAssistant.modelPath();
+    return p.isEmpty() ? QString() : QFileInfo(p).fileName();
+}
+
+void Backend::setAiServerUrl(const QString &url) {
+    m_sqlAssistant.setServerUrl(url);
+    saveAiSettings();
+}
+
+bool Backend::aiLlamaAvailable() const {
+    return !m_sqlAssistant.resolvedLlamaServerBinary().isEmpty() ||
+           !m_sqlAssistant.resolvedLlamaCliBinary().isEmpty();
+}
+
+QString Backend::aiLlamaBinary() const {
+    const QString srv = m_sqlAssistant.resolvedLlamaServerBinary();
+    return srv.isEmpty() ? m_sqlAssistant.resolvedLlamaCliBinary() : srv;
+}
+
+void Backend::setAiLlamaBinaryForTest(const QString &path) {
+    m_sqlAssistant.setLlamaBinaryOverride(path);
+}
+
+QList<SqlAssistant::TableData> Backend::buildRelationalSnapshot() const {
+    QList<SqlAssistant::TableData> out;
+    QSqlDatabase db = QSqlDatabase::database(m_connectionName, false);
+    if (!db.isOpen() || m_locked)
+        return out;
+
+    // Load blob filenames once so Image/File fields expose readable filenames in SQL.
+    QHash<int, QString> blobNames;
+    {
+        QSqlQuery bq(db);
+        if (bq.exec(QStringLiteral("SELECT id, filename FROM blobs"))) {
+            while (bq.next())
+                blobNames.insert(bq.value(0).toInt(), bq.value(1).toString());
+        }
+    }
+
+    QSqlQuery tq(db);
+    if (!tq.exec(QStringLiteral("SELECT id, name FROM tables ORDER BY id ASC")))
+        return out;
+
+    while (tq.next()) {
+        SqlAssistant::TableData td;
+        td.tableId = tq.value(0).toInt();
+        td.name = tq.value(1).toString();
+
+        QList<FieldRow> fieldRows;
+        QSqlQuery fq(db);
+        fq.prepare(QStringLiteral(
+            "SELECT id, name, datatype, items FROM fields "
+            "WHERE table_id = ? ORDER BY row_order ASC, id ASC"));
+        fq.addBindValue(td.tableId);
+        if (fq.exec()) {
+            while (fq.next()) {
+                FieldRow fr;
+                fr.id = fq.value(0).toInt();
+                fr.name = fq.value(1).toString();
+                fr.datatype = fq.value(2).toString();
+                fr.items = fq.value(3).toString();
+                fieldRows.append(fr);
+
+                SqlAssistant::ColumnSpec col;
+                col.name = fr.name;
+                col.datatype = fr.datatype;
+                col.items = fr.items;
+                td.columns.append(col);
+            }
+        }
+
+        // Group cell values by record_index.
+        QHash<int, QHash<int, QString>> byRec;
+        QSqlQuery vq(db);
+        vq.prepare(QStringLiteral(
+            "SELECT v.field_id, v.record_index, v.data "
+            "FROM \"values\" v JOIN fields f ON f.id = v.field_id "
+            "WHERE f.table_id = ?"));
+        vq.addBindValue(td.tableId);
+        if (vq.exec()) {
+            while (vq.next())
+                byRec[vq.value(1).toInt()].insert(vq.value(0).toInt(), vq.value(2).toString());
+        }
+
+        QList<int> recIndices = byRec.keys();
+        std::sort(recIndices.begin(), recIndices.end());
+
+        QVector<QSet<QString>> seenSamples(td.columns.size());
+        for (int recIdx : std::as_const(recIndices)) {
+            const auto &cellMap = byRec[recIdx];
+            bool anyNonEmpty = false;
+            for (const QString &v : cellMap) {
+                if (!v.trimmed().isEmpty()) {
+                    anyNonEmpty = true;
+                    break;
+                }
+            }
+            if (!anyNonEmpty)
+                continue;
+
+            QHash<QString, QString> byName;
+            for (const FieldRow &fr : std::as_const(fieldRows))
+                byName.insert(fr.name, cellMap.value(fr.id));
+
+            SqlAssistant::RowData row;
+            row.recordIndex = recIdx;
+            row.values.reserve(fieldRows.size());
+            for (int c = 0; c < fieldRows.size(); ++c) {
+                const FieldRow &fr = fieldRows.at(c);
+                QString val;
+                if (fr.datatype == QLatin1String("Formula")) {
+                    val = evaluateFormula(fr.items, byName);
+                    byName.insert(fr.name, val);
+                } else if (fr.datatype == QLatin1String("Image") || fr.datatype == QLatin1String("File")) {
+                    const int bid = parseBlobId(cellMap.value(fr.id));
+                    val = bid > 0 ? blobNames.value(bid) : QString();
+                } else {
+                    val = cellMap.value(fr.id);
+                }
+                row.values.append(val);
+
+                // Collect up to 6 distinct non-empty sample values for categorical/text hints.
+                if (fr.datatype == QLatin1String("List") ||
+                    fr.datatype == QLatin1String("Status") ||
+                    fr.datatype == QLatin1String("Relation") ||
+                    fr.datatype == QLatin1String("Tags") ||
+                    fr.datatype == QLatin1String("Text")) {
+                    const QString trimmed = val.trimmed();
+                    if (!trimmed.isEmpty() &&
+                        seenSamples[c].size() < 6 &&
+                        !seenSamples[c].contains(trimmed)) {
+                        seenSamples[c].insert(trimmed);
+                        td.columns[c].sampleValues.append(trimmed);
+                    }
+                }
+            }
+            td.rows.append(row);
+        }
+
+        out.append(td);
+    }
+
+    return out;
+}
+
+void Backend::applyQueryResult(const SqlAssistant::QueryResult &res) {
+    m_aiGeneratedSql = res.sql;
+    m_aiError = res.ok ? QString() : res.error;
+    m_aiResultColumns = res.columns;
+    m_aiResultRows.clear();
+    m_aiResultRows.reserve(res.rows.size());
+    for (const QStringList &row : res.rows)
+        m_aiResultRows.append(QVariant::fromValue(row));
+    m_aiResultTotalRows = res.totalRows;
+    m_aiResultTruncated = res.truncated;
+    m_aiResultElapsedMs = res.elapsedMs;
+    m_aiMatchedRecordIndices = res.matchedRecordIndices;
+    emit aiChanged();
+}
+
+void Backend::runAiPrompt(const QString &prompt) {
+    if (m_locked)
+        return;
+    m_aiPrompt = prompt.trimmed();
+    m_aiError.clear();
+    emit aiChanged();
+    const QList<SqlAssistant::TableData> snapshot = buildRelationalSnapshot();
+    m_sqlAssistant.ask(m_aiPrompt, snapshot, m_currentTableName);
+}
+
+bool Backend::runAiSql(const QString &sql) {
+    if (m_locked)
+        return false;
+    const QList<SqlAssistant::TableData> snapshot = buildRelationalSnapshot();
+    const SqlAssistant::QueryResult res = SqlAssistant::executeReadOnlySql(snapshot, m_currentTableName, sql);
+    applyQueryResult(res);
+    return res.ok;
+}
+
+void Backend::cancelAiQuery() {
+    m_sqlAssistant.cancel();
+}
+
+void Backend::stopAiServer() {
+    m_sqlAssistant.stopServer();
+}
+
+void Backend::refreshAiModels() {
+    m_sqlAssistant.refreshAvailableModels();
+}
+
+void Backend::pickAiModelDialog() {
+    if (!m_filePicker) {
+        setError(tr("File picker is not available."));
+        return;
+    }
+    m_filePicker->openModel();
+}
+
+void Backend::clearAiResult() {
+    m_aiError.clear();
+    m_aiResultColumns.clear();
+    m_aiResultRows.clear();
+    m_aiResultTotalRows = 0;
+    m_aiResultTruncated = false;
+    m_aiResultElapsedMs = 0.0;
+    m_aiMatchedRecordIndices.clear();
+    emit aiChanged();
+}
+
+void Backend::applyAiResultsToTable() {
+    if (m_aiMatchedRecordIndices.isEmpty())
+        return;
+    m_aiFilterRecordIndices = QSet<int>(m_aiMatchedRecordIndices.begin(), m_aiMatchedRecordIndices.end());
+    m_aiFilterActive = true;
+    m_aiFilterLabel = !m_aiPrompt.isEmpty() ? m_aiPrompt : m_aiGeneratedSql;
+    emit filtersChanged();
+    reloadFieldsAndRecords();
+    setNotice(tr("Filtered table to %Ln matching records.", "", m_aiFilterRecordIndices.size()));
+}
+
+void Backend::clearAiFilter() {
+    if (!m_aiFilterActive)
+        return;
+    m_aiFilterActive = false;
+    m_aiFilterRecordIndices.clear();
+    m_aiFilterLabel.clear();
+    emit filtersChanged();
+    reloadFieldsAndRecords();
+}
+
+bool Backend::jumpToRecord(int recordIndex) {
+    if (recordIndex <= 0)
+        return false;
+    auto findRow = [&]() -> int {
+        for (int i = 0; i < m_records.size(); ++i) {
+            if (m_records.at(i).toMap().value(QStringLiteral("recordIndex")).toInt() == recordIndex)
+                return i;
+        }
+        return -1;
+    };
+    int row = findRow();
+    if (row < 0 && hasActiveFilters()) {
+        clearFilters();
+        row = findRow();
+    }
+    if (row < 0)
+        return false;
+    setSelectedRowIndex(row);
+    return true;
+}
+
+QString Backend::aiSchemaPreview() const {
+    const QList<SqlAssistant::TableData> snapshot = buildRelationalSnapshot();
+    return SqlAssistant::buildSchemaPrompt(snapshot, m_currentTableName);
+}
+
+void Backend::copyToClipboard(const QString &text) const {
+    if (QClipboard *cb = QGuiApplication::clipboard())
+        cb->setText(text);
+}
+
+SqlAssistant::QueryResult Backend::runSqlBlocking(const QString &sql) {
+    const QList<SqlAssistant::TableData> snapshot = buildRelationalSnapshot();
+    return SqlAssistant::executeReadOnlySql(snapshot, m_currentTableName, sql);
+}
+
+SqlAssistant::QueryResult Backend::askAiBlocking(const QString &prompt, int timeoutMs) {
+    const QList<SqlAssistant::TableData> snapshot = buildRelationalSnapshot();
+    return m_sqlAssistant.askBlocking(prompt, snapshot, m_currentTableName, timeoutMs);
 }

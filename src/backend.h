@@ -19,6 +19,7 @@
 
 #include "dbcrypto.h"
 #include "recordprinter.h"
+#include "sqlassistant.h"
 
 class FilePicker;
 class PrintService;
@@ -60,6 +61,30 @@ class Backend : public QObject {
     Q_PROPERTY(bool busy READ busy NOTIFY busyChanged)
     Q_PROPERTY(QString busyMessage READ busyMessage NOTIFY busyChanged)
     Q_PROPERTY(double busyProgress READ busyProgress NOTIFY busyChanged)
+
+    // Local Text-to-SQL (llama.cpp)
+    Q_PROPERTY(QString aiMode READ aiMode WRITE setAiMode NOTIFY aiChanged)
+    Q_PROPERTY(QString aiModelPath READ aiModelPath WRITE setAiModelPath NOTIFY aiChanged)
+    Q_PROPERTY(QString aiModelName READ aiModelName NOTIFY aiChanged)
+    Q_PROPERTY(QString aiServerUrl READ aiServerUrl WRITE setAiServerUrl NOTIFY aiChanged)
+    Q_PROPERTY(QStringList aiAvailableModels READ aiAvailableModels NOTIFY aiChanged)
+    Q_PROPERTY(bool aiLlamaAvailable READ aiLlamaAvailable NOTIFY aiChanged)
+    Q_PROPERTY(QString aiLlamaBinary READ aiLlamaBinary NOTIFY aiChanged)
+    Q_PROPERTY(bool aiServerRunning READ aiServerRunning NOTIFY aiChanged)
+    Q_PROPERTY(bool aiBusy READ aiBusy NOTIFY aiChanged)
+    Q_PROPERTY(QString aiStatusMessage READ aiStatusMessage NOTIFY aiChanged)
+    Q_PROPERTY(QString aiPrompt READ aiPrompt NOTIFY aiChanged)
+    Q_PROPERTY(QString aiGeneratedSql READ aiGeneratedSql NOTIFY aiChanged)
+    Q_PROPERTY(QString aiError READ aiError NOTIFY aiChanged)
+    Q_PROPERTY(QStringList aiResultColumns READ aiResultColumns NOTIFY aiChanged)
+    Q_PROPERTY(QVariantList aiResultRows READ aiResultRows NOTIFY aiChanged)
+    Q_PROPERTY(int aiResultTotalRows READ aiResultTotalRows NOTIFY aiChanged)
+    Q_PROPERTY(bool aiResultTruncated READ aiResultTruncated NOTIFY aiChanged)
+    Q_PROPERTY(double aiResultElapsedMs READ aiResultElapsedMs NOTIFY aiChanged)
+    Q_PROPERTY(int aiMatchedRecordCount READ aiMatchedRecordCount NOTIFY aiChanged)
+    Q_PROPERTY(bool aiFilterActive READ aiFilterActive NOTIFY filtersChanged)
+    Q_PROPERTY(int aiFilterCount READ aiFilterCount NOTIFY filtersChanged)
+    Q_PROPERTY(QString aiFilterLabel READ aiFilterLabel NOTIFY filtersChanged)
 
 public:
     explicit Backend(const QString &databasePath = {}, FilePicker *filePicker = nullptr,
@@ -113,6 +138,34 @@ public:
     bool busy() const { return m_busy; }
     QString busyMessage() const { return m_busyMessage; }
     double busyProgress() const { return m_busyProgress; }
+
+    // Text-to-SQL (llama.cpp) accessors
+    QString aiMode() const { return m_sqlAssistant.mode(); }
+    void setAiMode(const QString &mode);
+    QString aiModelPath() const { return m_sqlAssistant.modelPath(); }
+    void setAiModelPath(const QString &path);
+    QString aiModelName() const;
+    QString aiServerUrl() const { return m_sqlAssistant.serverUrl(); }
+    void setAiServerUrl(const QString &url);
+    QStringList aiAvailableModels() const { return m_sqlAssistant.availableModels(); }
+    bool aiLlamaAvailable() const;
+    QString aiLlamaBinary() const;
+    bool aiServerRunning() const { return m_sqlAssistant.isServerRunning(); }
+    bool aiBusy() const { return m_sqlAssistant.isBusy(); }
+    QString aiStatusMessage() const { return m_sqlAssistant.statusMessage(); }
+    QString aiPrompt() const { return m_aiPrompt; }
+    QString aiGeneratedSql() const { return m_aiGeneratedSql; }
+    QString aiError() const { return m_aiError; }
+    QStringList aiResultColumns() const { return m_aiResultColumns; }
+    QVariantList aiResultRows() const { return m_aiResultRows; }
+    int aiResultTotalRows() const { return m_aiResultTotalRows; }
+    bool aiResultTruncated() const { return m_aiResultTruncated; }
+    double aiResultElapsedMs() const { return m_aiResultElapsedMs; }
+    int aiMatchedRecordCount() const { return m_aiMatchedRecordIndices.size(); }
+    bool aiFilterActive() const { return m_aiFilterActive; }
+    int aiFilterCount() const { return m_aiFilterRecordIndices.size(); }
+    QString aiFilterLabel() const { return m_aiFilterLabel; }
+    void setAiLlamaBinaryForTest(const QString &path);
 
     Q_INVOKABLE void primaryAction();
 
@@ -221,6 +274,22 @@ public:
     Q_INVOKABLE bool removePassword(const QString &currentPassword);
     Q_INVOKABLE void resetIdleTimer();
 
+    // Text-to-SQL (llama.cpp) actions
+    Q_INVOKABLE void runAiPrompt(const QString &prompt);
+    Q_INVOKABLE bool runAiSql(const QString &sql);
+    Q_INVOKABLE void cancelAiQuery();
+    Q_INVOKABLE void stopAiServer();
+    Q_INVOKABLE void refreshAiModels();
+    Q_INVOKABLE void pickAiModelDialog();
+    Q_INVOKABLE void clearAiResult();
+    Q_INVOKABLE void applyAiResultsToTable();
+    Q_INVOKABLE void clearAiFilter();
+    Q_INVOKABLE bool jumpToRecord(int recordIndex);
+    Q_INVOKABLE QString aiSchemaPreview() const;
+    Q_INVOKABLE void copyToClipboard(const QString &text) const;
+    SqlAssistant::QueryResult runSqlBlocking(const QString &sql);
+    SqlAssistant::QueryResult askAiBlocking(const QString &prompt, int timeoutMs = 120000);
+
     // Static helpers matching Aikku Access domain rules
     static QString detectDatatype(const QString &sample);
     static QString evaluateFormula(const QString &formulaExpr,
@@ -243,6 +312,7 @@ signals:
     void undoStackChanged();
     void statusChanged();
     void busyChanged();
+    void aiChanged();
     void imagePicked(int fieldId, const QString &blobRef);
     void filePicked(int fieldId, const QString &blobRef);
 
@@ -305,6 +375,9 @@ private:
     void setNotice(const QString &message);
     void setBusy(bool busy, const QString &message = {}, double progress = -1.0);
     bool validateFieldOptions(const QString &datatype, const QString &items, QString *errorOut) const;
+    QList<SqlAssistant::TableData> buildRelationalSnapshot() const;
+    void applyQueryResult(const SqlAssistant::QueryResult &res);
+    void saveAiSettings() const;
 
     QString m_connectionName;
     mutable QMutex m_dbPathMutex;
@@ -357,4 +430,18 @@ private:
     bool m_busy = false;
     QString m_busyMessage;
     double m_busyProgress = -1.0;
+
+    SqlAssistant m_sqlAssistant;
+    QString m_aiPrompt;
+    QString m_aiGeneratedSql;
+    QString m_aiError;
+    QStringList m_aiResultColumns;
+    QVariantList m_aiResultRows;
+    int m_aiResultTotalRows = 0;
+    bool m_aiResultTruncated = false;
+    double m_aiResultElapsedMs = 0.0;
+    QList<int> m_aiMatchedRecordIndices;
+    bool m_aiFilterActive = false;
+    QSet<int> m_aiFilterRecordIndices;
+    QString m_aiFilterLabel;
 };

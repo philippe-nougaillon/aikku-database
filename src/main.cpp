@@ -65,6 +65,8 @@ int main(int argc, char *argv[]) {
          args.at(1) == QLatin1String("import") ||
          args.at(1) == QLatin1String("export") ||
          args.at(1) == QLatin1String("print") ||
+         args.at(1) == QLatin1String("sql") ||
+         args.at(1) == QLatin1String("ask") ||
          args.at(1) == QLatin1String("skill") ||
          args.at(1) == QLatin1String("help") ||
          args.at(1) == QLatin1String("--help") ||
@@ -156,8 +158,12 @@ int main(int argc, char *argv[]) {
     // save it once it has settled, and quit.
     if (!lookShot.isEmpty()) {
         const QStringList size = qEnvironmentVariable("OMARCHY_LOOK_SIZE").split('x');
-        if (auto *window = qobject_cast<QQuickWindow *>(engine.rootObjects().constFirst()); window && size.size() == 2)
-            window->resize(size[0].toInt(), size[1].toInt());
+        if (auto *window = qobject_cast<QQuickWindow *>(engine.rootObjects().constFirst()); window && size.size() == 2) {
+            const int w = size[0].toInt();
+            const int h = size[1].toInt();
+            if (w > 0 && h > 0 && (window->width() != w || window->height() != h))
+                window->resize(w, h);
+        }
         const QStringList keys = qEnvironmentVariable("OMARCHY_LOOK_KEYS").split(' ', Qt::SkipEmptyParts);
         for (int i = 0; i < keys.size(); ++i) {
             QTimer::singleShot(800 + i * 300, &app, [&engine, key = QKeySequence(keys[i])] {

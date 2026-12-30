@@ -33,6 +33,8 @@ by default) and can import/export CSV files without needing a display.
 - `aikku-database import <file.csv> [--table <name>] [--db <path>] [--password-env <VAR>] [--json]` — Import a CSV file into a new or existing table.
 - `aikku-database export <table-name> <output.csv> [--db <path>] [--password-env <VAR>] [--json]` — Export a table to CSV.
 - `aikku-database print <table-name> <output.pdf> [--records 1,2,3] [--layout table|cards] [--orientation auto|portrait|landscape] [--paper a4|letter] [--db <path>] [--password-env <VAR>] [--json]` — Render a formatted PDF report of table records.
+- `aikku-database sql "<SELECT ...>" [--table <name>] [--db <path>] [--password-env <VAR>] [--json]` — Run a read-only SQLite query against the relational view of the database.
+- `aikku-database ask "<question>" [--table <name>] [--model <path.gguf>] [--server <url>] [--db <path>] [--password-env <VAR>] [--json]` — Translate a natural-language question to SQL via local llama.cpp and run it.
 - `aikku-database open [database.sqlite|file.csv]` — Open the desktop GUI.
 )SKILL";
 
@@ -64,6 +66,8 @@ bool isHeadlessCommand(int argc, char *argv[]) {
            first == QLatin1String("import") ||
            first == QLatin1String("export") ||
            first == QLatin1String("print") ||
+           first == QLatin1String("sql") ||
+           first == QLatin1String("ask") ||
            first == QLatin1String("skill") ||
            first == QLatin1String("help") ||
            first == QLatin1String("--help") ||
@@ -104,6 +108,8 @@ int run(const QStringList &args) {
             << "  import <csv> [--db <path>] [--password-env <VAR>] [--json]  Import a CSV file as a table\n"
             << "  export <table> <csv> [--db <path>] [--password-env <VAR>]   Export a table to CSV\n"
             << "  print <table> <pdf> [--records 1,2] [--layout table|cards]  Render a formatted PDF report\n"
+            << "  sql \"<SELECT ...>\" [--table <name>] [--db <path>] [--json]  Run a read-only SQL query\n"
+            << "  ask \"<question>\" [--table <name>] [--model <gguf>] [--json] Query records via local llama.cpp\n"
             << "  skill [install]                                             Print or install the agent skill\n";
         return 0;
     }
@@ -389,6 +395,113 @@ int run(const QStringList &args) {
             QTextStream(stdout) << QString::fromUtf8(QJsonDocument(root).toJson(QJsonDocument::Compact)) << "\n";
         } else {
             QTextStream(stdout) << backend.noticeMessage() << "\n";
+        }
+        return 0;
+    }
+
+    if (cmd == QLatin1String("sql") || cmd == QLatin1String("ask")) {
+        QString tableName;
+        QString modelPath;
+        QString serverUrl;
+        QStringList positional;
+        for (int i = 2; i < args.size(); ++i) {
+            const QString a = args.at(i);
+            if ((a == QLatin1String("--db") || a == QLatin1String("--password-env")) && i + 1 < args.size()) {
+                ++i;
+            } else if (a == QLatin1String("--table") && i + 1 < args.size()) {
+                tableName = args.at(++i);
+            } else if (a == QLatin1String("--model") && i + 1 < args.size()) {
+                modelPath = args.at(++i);
+            } else if (a == QLatin1String("--server") && i + 1 < args.size()) {
+                serverUrl = args.at(++i);
+            } else if (!a.startsWith(QLatin1String("--"))) {
+                positional.append(a);
+            }
+        }
+        if (positional.isEmpty()) {
+            printError(cmd == QLatin1String("sql")
+                           ? QStringLiteral("Usage: aikku-database sql \"<SELECT ...>\" [--table <name>] [--db <path>] [--json]")
+                           : QStringLiteral("Usage: aikku-database ask \"<question>\" [--table <name>] [--model <path.gguf>] [--server <url>] [--db <path>] [--json]"),
+                       json);
+            return 1;
+        }
+        if (!tableName.isEmpty()) {
+            int foundId = 0;
+            for (const QVariant &tv : backend.tables()) {
+                const QVariantMap m = tv.toMap();
+                if (m.value(QStringLiteral("name")).toString().compare(tableName, Qt::CaseInsensitive) == 0) {
+                    foundId = m.value(QStringLiteral("id")).toInt();
+                    break;
+                }
+            }
+            if (foundId <= 0) {
+                printError(QStringLiteral("Table \"%1\" not found.").arg(tableName), json);
+                return 1;
+            }
+            backend.selectTable(foundId);
+        }
+
+        SqlAssistant::QueryResult res;
+        if (cmd == QLatin1String("sql")) {
+            res = backend.runSqlBlocking(positional.join(QLatin1Char(' ')));
+        } else {
+            if (!serverUrl.isEmpty()) {
+                backend.setAiMode(QStringLiteral("server"));
+                backend.setAiServerUrl(serverUrl);
+            } else if (!modelPath.isEmpty()) {
+                backend.setAiMode(QStringLiteral("local"));
+                backend.setAiModelPath(modelPath);
+            }
+            res = backend.askAiBlocking(positional.join(QLatin1Char(' ')));
+        }
+
+        if (!res.ok) {
+            if (json) {
+                QJsonObject obj;
+                obj.insert(QStringLiteral("ok"), false);
+                obj.insert(QStringLiteral("error"), res.error);
+                if (!res.sql.isEmpty())
+                    obj.insert(QStringLiteral("sql"), res.sql);
+                QTextStream(stderr) << QString::fromUtf8(QJsonDocument(obj).toJson(QJsonDocument::Compact)) << "\n";
+            } else {
+                if (!res.sql.isEmpty())
+                    QTextStream(stderr) << "SQL: " << res.sql << "\n";
+                printError(res.error, false);
+            }
+            return 1;
+        }
+
+        if (json) {
+            QJsonArray colsArr;
+            for (const QString &c : res.columns)
+                colsArr.append(c);
+            QJsonArray rowsArr;
+            for (const QStringList &r : res.rows) {
+                QJsonArray rowJson;
+                for (const QString &cell : r)
+                    rowJson.append(cell);
+                rowsArr.append(rowJson);
+            }
+            QJsonArray matchedArr;
+            for (int idx : res.matchedRecordIndices)
+                matchedArr.append(idx);
+            QJsonObject root{
+                {QStringLiteral("ok"), true},
+                {QStringLiteral("sql"), res.sql},
+                {QStringLiteral("columns"), colsArr},
+                {QStringLiteral("rows"), rowsArr},
+                {QStringLiteral("totalRows"), res.totalRows},
+                {QStringLiteral("truncated"), res.truncated},
+                {QStringLiteral("matchedRecordIndices"), matchedArr},
+            };
+            QTextStream(stdout) << QString::fromUtf8(QJsonDocument(root).toJson(QJsonDocument::Compact)) << "\n";
+        } else {
+            QTextStream out(stdout);
+            out << "SQL: " << res.sql << "\n";
+            out << res.columns.join(QStringLiteral("\t")) << "\n";
+            for (const QStringList &r : res.rows)
+                out << r.join(QStringLiteral("\t")) << "\n";
+            out << "(" << res.totalRows << " rows)\n";
         }
         return 0;
     }

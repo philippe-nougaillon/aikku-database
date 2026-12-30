@@ -5,6 +5,7 @@
         <file alias="DialogButton.qml">DialogButton.qml</file>
         <file alias="ConfirmDialog.qml">ConfirmDialog.qml</file>
         <file alias="LockIcon.qml">LockIcon.qml</file>
+        <file alias="AiQueryDialog.qml">AiQueryDialog.qml</file>
         <file alias="aikku-database.svg">../share/aikku-database.svg</file>
         <file alias="i18n/ar.json">i18n/ar.json</file>
         <file alias="i18n/bg.json">i18n/bg.json</file>

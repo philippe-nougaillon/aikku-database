@@ -13,6 +13,8 @@
 #include <QRegularExpression>
 #include <QSignalSpy>
 #include <QStandardPaths>
+#include <QTcpServer>
+#include <QTcpSocket>
 #include <QTemporaryDir>
 #include <QtTest>
 
@@ -23,6 +25,7 @@
 #include "printpreviewitem.h"
 #include "printservice.h"
 #include "recordprinter.h"
+#include "sqlassistant.h"
 #include "theme.h"
 #include "translator.h"
 
@@ -39,6 +42,7 @@ public:
     QUrl nextAttachmentOpenUrl;
     QUrl nextAttachmentSaveUrl;
     QUrl nextPdfSaveUrl;
+    QUrl nextModelOpenUrl;
 
     void openCsv() override {
         if (nextCsvOpenUrl.isValid())
@@ -64,6 +68,10 @@ public:
     }
     void savePdf(const QUrl &suggestedUrl) override {
         emit pdfSaveSelected(nextPdfSaveUrl.isValid() ? nextPdfSaveUrl : suggestedUrl);
+    }
+    void openModel() override {
+        if (nextModelOpenUrl.isValid())
+            emit modelOpenSelected(nextModelOpenUrl);
     }
 };
 
@@ -1463,6 +1471,229 @@ private slots:
         QCOMPARE(printer.callCount, 1);
         QCOMPARE(printer.lastJob.records.size(), 2);
         QCOMPARE(printer.lastOptions.layoutMode, RecordPrinter::LayoutMode::Cards);
+
+        QVERIFY2(warnings.isEmpty(), qPrintable(warnings.join('\n')));
+        QCoreApplication::removeTranslator(&translator);
+    }
+
+    void sqlAssistantValidationExtractionAndExecution() {
+        // SQL extraction from markdown fences, reasoning blocks, and prose.
+        QCOMPARE(SqlAssistant::extractSqlFromResponse(
+                     "<think>Let me think...</think>\n```sql\nSELECT record_index, \"Item\" FROM \"Inventory\";\n```"),
+                 QStringLiteral("SELECT record_index, \"Item\" FROM \"Inventory\""));
+        QCOMPARE(SqlAssistant::extractSqlFromResponse(
+                     "Here is your query:\nSELECT COUNT(*) FROM \"Inventory\";"),
+                 QStringLiteral("SELECT COUNT(*) FROM \"Inventory\""));
+
+        // Read-only SQL validation.
+        QString err;
+        QVERIFY(SqlAssistant::validateReadOnlySql("SELECT record_index, \"Item\" FROM \"Inventory\" WHERE \"Item\" != 'DROP;DELETE'", &err));
+        QVERIFY(SqlAssistant::validateReadOnlySql("WITH top_items AS (SELECT * FROM \"Inventory\") SELECT * FROM top_items", &err));
+        QVERIFY(!SqlAssistant::validateReadOnlySql("DELETE FROM \"Inventory\"", &err));
+        QVERIFY(!SqlAssistant::validateReadOnlySql("DROP TABLE \"Inventory\"", &err));
+        QVERIFY(!SqlAssistant::validateReadOnlySql("PRAGMA table_info(\"Inventory\")", &err));
+        QVERIFY(!SqlAssistant::validateReadOnlySql("SELECT 1; DROP TABLE \"Inventory\"", &err));
+
+        // Execute against a real Backend with Inventory + Customers tables.
+        QTemporaryDir dir;
+        Backend backend(dir.filePath("ai_sql.sqlite"));
+        const int invId = backend.createSampleTable("inventory");
+        const int custId = backend.createSampleTable("customers");
+        QVERIFY(invId > 0 && custId > 0);
+        backend.selectTable(invId);
+        const int totalInv = backend.recordCount();
+        QVERIFY(totalInv >= 10);
+
+        // Schema preview includes both tables and marks the current table.
+        const QString schema = backend.aiSchemaPreview();
+        QVERIFY(schema.contains("CREATE TABLE \"Inventory\""));
+        QVERIFY(schema.contains("CREATE TABLE \"Customers\""));
+        QVERIFY(schema.contains("Currently selected table"));
+
+        // Run a manual SQL filtering numeric Euros column with record_index.
+        QVERIFY(backend.runAiSql("SELECT record_index, \"Item\", \"Price\" FROM \"Inventory\" WHERE \"Price\" >= 1000 ORDER BY \"Price\" DESC"));
+        QVERIFY2(backend.aiError().isEmpty(), qPrintable(backend.aiError()));
+        QVERIFY(backend.aiResultRows().size() > 0);
+        QVERIFY(backend.aiResultRows().size() < totalInv);
+        QCOMPARE(backend.aiMatchedRecordCount(), backend.aiResultRows().size());
+
+        // Apply matched records to the main table filter, then clear it.
+        backend.applyAiResultsToTable();
+        QVERIFY(backend.aiFilterActive());
+        QVERIFY(backend.hasActiveFilters());
+        QCOMPARE(backend.recordCount(), backend.aiMatchedRecordCount());
+
+        backend.clearAiFilter();
+        QVERIFY(!backend.aiFilterActive());
+        QCOMPARE(backend.recordCount(), totalInv);
+
+        // Aggregation query (GROUP BY / SUM) over computed Formula column works cleanly and does not claim matched record indices.
+        QVERIFY(backend.runAiSql("SELECT \"Category\", COUNT(*) AS cnt, ROUND(SUM(\"Total\"), 2) AS total FROM \"Inventory\" GROUP BY \"Category\" ORDER BY total DESC"));
+        QVERIFY2(backend.aiError().isEmpty(), qPrintable(backend.aiError()));
+        QVERIFY(backend.aiResultRows().size() >= 2);
+        QCOMPARE(backend.aiMatchedRecordCount(), 0);
+
+        // Querying another table (Customers) with YesNo boolean column works and does not falsely match Inventory rows.
+        QVERIFY(backend.runAiSql("SELECT record_index, \"Company\" FROM \"Customers\" WHERE \"Active\" = 1"));
+        QVERIFY2(backend.aiError().isEmpty(), qPrintable(backend.aiError()));
+        QVERIFY(backend.aiResultRows().size() > 0);
+        QCOMPARE(backend.aiMatchedRecordCount(), 0);
+
+        // Blocking mutating SQL sets an error.
+        QVERIFY(!backend.runAiSql("DELETE FROM \"Inventory\""));
+        QVERIFY(!backend.aiError().isEmpty());
+    }
+
+    void sqlAssistantMockLlamaServerAndRepair() {
+        QTemporaryDir dir;
+        Backend backend(dir.filePath("ai_mock.sqlite"));
+        backend.createSampleTable("inventory");
+
+        // In-process mock llama-server implementing /v1/chat/completions.
+        QTcpServer mockServer;
+        QVERIFY(mockServer.listen(QHostAddress::LocalHost, 0));
+        QStringList cannedResponses;
+        int requestCount = 0;
+        connect(&mockServer, &QTcpServer::newConnection, this, [&]() {
+            while (QTcpSocket *sock = mockServer.nextPendingConnection()) {
+                connect(sock, &QTcpSocket::readyRead, sock, [sock, &cannedResponses, &requestCount]() {
+                    const QByteArray raw = sock->property("buf").toByteArray() + sock->readAll();
+                    sock->setProperty("buf", raw);
+                    const int sep = raw.indexOf("\r\n\r\n");
+                    if (sep < 0)
+                        return;
+                    int contentLen = 0;
+                    const QList<QByteArray> headers = raw.left(sep).split('\n');
+                    for (const QByteArray &h : headers) {
+                        if (h.toLower().startsWith("content-length:"))
+                            contentLen = h.mid(15).trimmed().toInt();
+                    }
+                    if (raw.size() < sep + 4 + contentLen)
+                        return;
+
+                    const QString replyText = cannedResponses.isEmpty()
+                                                  ? QStringLiteral("SELECT COUNT(*) AS n FROM \"Inventory\"")
+                                                  : cannedResponses.takeFirst();
+                    ++requestCount;
+                    QJsonObject msg{{QStringLiteral("role"), QStringLiteral("assistant")},
+                                    {QStringLiteral("content"), replyText}};
+                    QJsonArray choices;
+                    choices.append(QJsonObject{{QStringLiteral("index"), 0},
+                                               {QStringLiteral("message"), msg}});
+                    const QByteArray jsonBody = QJsonDocument(QJsonObject{{QStringLiteral("choices"), choices}})
+                                                    .toJson(QJsonDocument::Compact);
+                    const QByteArray http =
+                        "HTTP/1.1 200 OK\r\n"
+                        "Content-Type: application/json\r\n"
+                        "Content-Length: " + QByteArray::number(jsonBody.size()) + "\r\n"
+                        "Connection: close\r\n\r\n" + jsonBody;
+                    sock->write(http);
+                    sock->disconnectFromHost();
+                });
+            }
+        });
+
+        backend.setAiMode("server");
+        backend.setAiServerUrl(QStringLiteral("http://127.0.0.1:%1").arg(mockServer.serverPort()));
+
+        // 1. Direct natural-language query succeeds.
+        cannedResponses << QStringLiteral("```sql\nSELECT record_index, \"Item\", \"Price\" FROM \"Inventory\" ORDER BY \"Price\" DESC LIMIT 3;\n```");
+        backend.runAiPrompt(QStringLiteral("top 3 most expensive items"));
+        QTRY_VERIFY_WITH_TIMEOUT(!backend.aiBusy(), 5000);
+        QVERIFY2(backend.aiError().isEmpty(), qPrintable(backend.aiError()));
+        QCOMPARE(backend.aiResultRows().size(), 3);
+        QCOMPARE(backend.aiMatchedRecordCount(), 3);
+        QCOMPARE(requestCount, 1);
+
+        // 2. Automatic 1-turn SQL repair when first generated query has an invalid column.
+        cannedResponses << QStringLiteral("SELECT nonexistent_column FROM \"Inventory\"");
+        cannedResponses << QStringLiteral("SELECT COUNT(*) AS total_items FROM \"Inventory\"");
+        backend.runAiPrompt(QStringLiteral("how many items are there"));
+        QTRY_VERIFY_WITH_TIMEOUT(!backend.aiBusy(), 5000);
+        QVERIFY2(backend.aiError().isEmpty(), qPrintable(backend.aiError()));
+        QCOMPARE(requestCount, 3);
+        QCOMPARE(backend.aiResultRows().size(), 1);
+    }
+
+    void aiQueryDialogWindowUi() {
+        QTemporaryDir dir;
+        Translator translator(dir.filePath("language"), ":/i18n");
+        QCoreApplication::installTranslator(&translator);
+        Theme theme(dir.path());
+        FakeFilePicker picker;
+        Backend backend(dir.filePath("ai_ui.sqlite"), &picker);
+        backend.createSampleTable("inventory");
+        const int totalBefore = backend.recordCount();
+
+        QTcpServer mockServer;
+        QVERIFY(mockServer.listen(QHostAddress::LocalHost, 0));
+        connect(&mockServer, &QTcpServer::newConnection, this, [&]() {
+            while (QTcpSocket *sock = mockServer.nextPendingConnection()) {
+                connect(sock, &QTcpSocket::readyRead, sock, [sock]() {
+                    const QByteArray raw = sock->property("buf").toByteArray() + sock->readAll();
+                    sock->setProperty("buf", raw);
+                    const int sep = raw.indexOf("\r\n\r\n");
+                    if (sep < 0)
+                        return;
+                    const QJsonObject msg{{QStringLiteral("role"), QStringLiteral("assistant")},
+                                          {QStringLiteral("content"), QStringLiteral("SELECT record_index, \"Item\", \"Price\" FROM \"Inventory\" ORDER BY \"Price\" DESC LIMIT 4")}};
+                    QJsonArray choices;
+                    choices.append(QJsonObject{{QStringLiteral("index"), 0}, {QStringLiteral("message"), msg}});
+                    const QByteArray body = QJsonDocument(QJsonObject{{QStringLiteral("choices"), choices}}).toJson(QJsonDocument::Compact);
+                    sock->write("HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: " +
+                                QByteArray::number(body.size()) + "\r\nConnection: close\r\n\r\n" + body);
+                    sock->disconnectFromHost();
+                });
+            }
+        });
+
+        backend.setAiMode("server");
+        backend.setAiServerUrl(QStringLiteral("http://127.0.0.1:%1").arg(mockServer.serverPort()));
+
+        QQmlApplicationEngine engine;
+        QStringList warnings;
+        connect(&engine, &QQmlEngine::warnings, this, [&](const QList<QQmlError> &errors) {
+            for (const auto &error : errors)
+                warnings << error.toString();
+        });
+        engine.addImageProvider("aikku", new BlobImageProvider(&backend));
+        engine.rootContext()->setContextProperty("translator", &translator);
+        engine.rootContext()->setContextProperty("theme", &theme);
+        engine.rootContext()->setContextProperty("backend", &backend);
+        engine.load(QUrl("qrc:/Main.qml"));
+        QVERIFY(!engine.rootObjects().isEmpty());
+
+        auto *window = qobject_cast<QQuickWindow *>(engine.rootObjects().first());
+        QVERIFY(window != nullptr);
+        QVERIFY(QTest::qWaitForWindowExposed(window));
+        window->requestActivate();
+        QVERIFY(QTest::qWaitForWindowActive(window));
+
+        // Open Ask AI dialog via keyboard shortcut A.
+        QTest::keyClick(window, Qt::Key_A);
+        QTRY_VERIFY(window->property("aiDialogVisible").toBool());
+
+        // Type prompt and run.
+        QQuickItem *promptInput = findVisualItem(window->contentItem(), "aiPromptInput");
+        QVERIFY(promptInput != nullptr);
+        promptInput->setProperty("text", "top 4 items by price");
+        backend.runAiPrompt("top 4 items by price");
+        QTRY_VERIFY_WITH_TIMEOUT(!backend.aiBusy() && backend.aiResultRows().size() == 4, 5000);
+        QCOMPARE(backend.aiMatchedRecordCount(), 4);
+
+        // Apply AI results as a table filter.
+        backend.applyAiResultsToTable();
+        QVERIFY(backend.aiFilterActive());
+        QCOMPARE(backend.recordCount(), 4);
+        QVERIFY(backend.recordCount() < totalBefore);
+
+        // Escape closes the dialog cleanly.
+        QTest::keyClick(window, Qt::Key_Escape);
+        QTRY_VERIFY(!window->property("aiDialogVisible").toBool());
+
+        // Filter pill is visible in the main window.
+        QQuickItem *pill = findVisualItem(window->contentItem(), "aiFilterPill");
+        QVERIFY(pill != nullptr && pill->isVisible());
 
         QVERIFY2(warnings.isEmpty(), qPrintable(warnings.join('\n')));
         QCoreApplication::removeTranslator(&translator);

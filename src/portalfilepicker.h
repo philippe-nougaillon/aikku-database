@@ -20,6 +20,7 @@ public:
     void openAttachment() override;
     void saveAttachment(const QUrl &suggestedUrl) override;
     void savePdf(const QUrl &suggestedUrl) override;
+    void openModel() override;
 
 private slots:
     void handleResponse(uint response, const QVariantMap &results);
@@ -33,7 +34,8 @@ private:
         OpenImage,
         OpenAttachment,
         SaveAttachment,
-        SavePdf
+        SavePdf,
+        OpenModel
     };
 
     void requestFile(const QString &method, const QString &title,

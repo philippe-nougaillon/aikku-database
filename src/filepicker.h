@@ -20,6 +20,7 @@ public:
     virtual void openAttachment() = 0;
     virtual void saveAttachment(const QUrl &suggestedUrl) = 0;
     virtual void savePdf(const QUrl &suggestedUrl) = 0;
+    virtual void openModel() = 0;
 
 signals:
     void csvOpenSelected(const QUrl &url);
@@ -29,5 +30,6 @@ signals:
     void attachmentOpenSelected(const QUrl &url);
     void attachmentSaveSelected(const QUrl &url);
     void pdfSaveSelected(const QUrl &url);
+    void modelOpenSelected(const QUrl &url);
     void failed(const QString &message);
 };

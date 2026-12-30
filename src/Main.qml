@@ -118,10 +118,12 @@ ApplicationWindow {
     property bool printIncludeFooter: true
     property bool printIncludeRecordNumbers: true
 
+    property bool aiDialogVisible: false
+
     readonly property bool overlayOpen: helpVisible || sampleDialogVisible || tableDialogVisible || fieldsDialogVisible
         || recordDialogVisible || deleteTableConfirmVisible || deleteRecordConfirmVisible
         || discardRecordConfirmVisible || quitConfirmVisible || imagePreviewVisible
-        || passwordDialogVisible || printDialogVisible || backend.locked || backend.busy
+        || passwordDialogVisible || printDialogVisible || aiDialogVisible || backend.locked || backend.busy
     readonly property bool typingInSearch: searchInput.activeFocus
 
     readonly property bool tableHasImageField: {
@@ -535,6 +537,20 @@ ApplicationWindow {
         printDialogVisible = false
     }
 
+    function openAiDialog() {
+        if (backend.currentTableId <= 0 || backend.fieldCount === 0)
+            return
+        backend.clearMessages()
+        aiDialogVisible = true
+        aiQueryDialog.openDialog()
+    }
+
+    function closeAiDialog() {
+        if (backend.aiBusy)
+            backend.cancelAiQuery()
+        aiDialogVisible = false
+    }
+
     function triggerPrint() {
         if (printPreviewItem.recordCount <= 0)
             return
@@ -621,7 +637,7 @@ ApplicationWindow {
     // Keyboard shortcuts
     Shortcut {
         sequence: "?"
-        enabled: !win.typingInSearch && !win.sampleDialogVisible && !win.tableDialogVisible && !win.fieldsDialogVisible && !win.recordDialogVisible && !win.imagePreviewVisible && !win.passwordDialogVisible && !win.printDialogVisible && !backend.locked
+        enabled: !win.typingInSearch && !win.sampleDialogVisible && !win.tableDialogVisible && !win.fieldsDialogVisible && !win.recordDialogVisible && !win.imagePreviewVisible && !win.passwordDialogVisible && !win.printDialogVisible && !win.aiDialogVisible && !backend.locked
         onActivated: win.helpVisible = !win.helpVisible
     }
     Shortcut {
@@ -630,6 +646,7 @@ ApplicationWindow {
             if (backend.locked) return
             if (win.imagePreviewVisible) win.closeImagePreview()
             else if (win.helpVisible) win.helpVisible = false
+            else if (win.aiDialogVisible) win.closeAiDialog()
             else if (win.printDialogVisible) win.closePrintDialog()
             else if (win.passwordDialogVisible) win.closePasswordDialog()
             else if (win.quitConfirmVisible) win.quitConfirmVisible = false
@@ -724,6 +741,11 @@ ApplicationWindow {
         sequence: "Ctrl+P"
         enabled: !win.overlayOpen && backend.currentTableId > 0 && backend.fieldCount > 0
         onActivated: win.openPrintDialog()
+    }
+    Shortcut {
+        sequence: "A"
+        enabled: !win.overlayOpen && !win.typingInSearch && backend.currentTableId > 0 && backend.fieldCount > 0
+        onActivated: win.openAiDialog()
     }
     Shortcut {
         sequence: "S"
@@ -1401,6 +1423,30 @@ ApplicationWindow {
                                 TapHandler { onTapped: backend.exportCsvDialog() }
                             }
 
+                            // Ask AI (Text-to-SQL) Button
+                            Rectangle {
+                                id: askAiBtn
+                                objectName: "askAiBtn"
+                                visible: backend.fieldCount > 0
+                                Layout.preferredHeight: 34
+                                Layout.preferredWidth: askAiLbl.implicitWidth + 20
+                                radius: Math.min(4, theme.radius)
+                                color: askAiHover.hovered ? win.surfaceButtonHover : win.surfaceButton
+                                border.width: 1
+                                border.color: backend.aiFilterActive ? theme.accent : win.borderDefault
+
+                                Label {
+                                    id: askAiLbl
+                                    anchors.centerIn: parent
+                                    text: qsTr("Ask AI")
+                                    color: backend.aiFilterActive ? win.textPrimary : win.textSecondary
+                                    font.pixelSize: 12
+                                    font.weight: backend.aiFilterActive ? Font.DemiBold : Font.Normal
+                                }
+                                HoverHandler { id: askAiHover; cursorShape: Qt.PointingHandCursor }
+                                TapHandler { onTapped: win.openAiDialog() }
+                            }
+
                             // Print Button
                             Rectangle {
                                 id: printTableBtn
@@ -1623,6 +1669,45 @@ ApplicationWindow {
                             }
 
                             Item { Layout.fillWidth: true }
+
+                            // Active AI filter pill when table is filtered by Text-to-SQL
+                            Rectangle {
+                                id: aiFilterPill
+                                objectName: "aiFilterPill"
+                                visible: backend.aiFilterActive
+                                Layout.preferredHeight: 28
+                                Layout.preferredWidth: Math.min(260, aiFilterPillRow.implicitWidth + 16)
+                                radius: Math.min(4, theme.radius)
+                                color: win.surfaceSelected
+                                border.width: 1
+                                border.color: theme.accent
+
+                                RowLayout {
+                                    id: aiFilterPillRow
+                                    anchors.fill: parent
+                                    anchors.leftMargin: 8
+                                    anchors.rightMargin: 8
+                                    spacing: 6
+
+                                    Label {
+                                        Layout.fillWidth: true
+                                        text: qsTr("AI filter (%1)").arg(backend.aiFilterCount)
+                                        color: win.textPrimary
+                                        font.pixelSize: 12
+                                        font.weight: Font.DemiBold
+                                        elide: Text.ElideRight
+                                    }
+
+                                    Label {
+                                        text: "×"
+                                        color: win.textMuted
+                                        font.pixelSize: 13
+                                        font.weight: Font.Bold
+                                    }
+                                }
+                                HoverHandler { cursorShape: Qt.PointingHandCursor }
+                                TapHandler { onTapped: backend.clearAiFilter() }
+                            }
 
                             // Selection summary pill when records are checked
                             Rectangle {
@@ -4507,6 +4592,7 @@ ApplicationWindow {
                             { keys: "F", action: qsTr("Manage table attributes") },
                             { keys: "1–9", action: qsTr("Switch to table 1–9") },
                             { keys: "/", action: qsTr("Focus search box") },
+                            { keys: "A", action: qsTr("Ask AI (Text-to-SQL query)") },
                             { keys: "I", action: qsTr("Import CSV into a table") },
                             { keys: "E", action: qsTr("Export current table to CSV") },
                             { keys: "Ctrl+P", action: qsTr("Print or save records as PDF") },
@@ -5604,6 +5690,13 @@ ApplicationWindow {
                     }
                 }
             }
+        }
+
+        // --- Dialog: Ask AI (Text-to-SQL via local llama.cpp) ---
+        AiQueryDialog {
+            id: aiQueryDialog
+            visible: win.aiDialogVisible
+            onCloseRequested: win.closeAiDialog()
         }
 
         // --- Full-Window Lock Screen Overlay ---

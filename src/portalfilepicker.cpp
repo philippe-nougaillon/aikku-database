@@ -1,5 +1,6 @@
 // Portal file picker over D-Bus (adapted from Omacut, MIT, David Heinemeier Hansson).
 #include "portalfilepicker.h"
+#include "sqlassistant.h"
 
 #include <QCoreApplication>
 #include <QDBusArgument>
@@ -139,6 +140,22 @@ PortalFileFilter pdfFilter() {
 PortalFileFilters pdfFilters() {
     return {
         pdfFilter(),
+        {QCoreApplication::translate("PortalFilePicker", "All files"), {{0, QStringLiteral("*")}}},
+    };
+}
+
+PortalFileFilter ggufFilter() {
+    return {
+        QCoreApplication::translate("PortalFilePicker", "GGUF models"),
+        {
+            {0, QStringLiteral("*.gguf")},
+        },
+    };
+}
+
+PortalFileFilters ggufFilters() {
+    return {
+        ggufFilter(),
         {QCoreApplication::translate("PortalFilePicker", "All files"), {{0, QStringLiteral("*")}}},
     };
 }
@@ -294,6 +311,21 @@ void PortalFilePicker::savePdf(const QUrl &suggestedUrl) {
     requestFile(QStringLiteral("SaveFile"), tr("Save Print as PDF"), options, Action::SavePdf);
 }
 
+void PortalFilePicker::openModel() {
+    const QString modelsDir = SqlAssistant::modelsDirectory();
+    const QString startDir = QDir(modelsDir).exists() ? modelsDir : defaultFolder();
+
+    QVariantMap options;
+    options.insert(QStringLiteral("accept_label"), tr("Select"));
+    options.insert(QStringLiteral("modal"), true);
+    options.insert(QStringLiteral("multiple"), false);
+    options.insert(QStringLiteral("current_folder"), portalPathBytes(startDir));
+    options.insert(QStringLiteral("filters"), QVariant::fromValue(ggufFilters()));
+    options.insert(QStringLiteral("current_filter"), QVariant::fromValue(ggufFilter()));
+
+    requestFile(QStringLiteral("OpenFile"), tr("Choose GGUF Model"), options, Action::OpenModel);
+}
+
 bool PortalFilePicker::connectToRequestPath(const QString &path) {
     m_pendingPath = path;
     return QDBusConnection::sessionBus().connect(
@@ -402,6 +434,8 @@ void PortalFilePicker::handleResponse(uint response, const QVariantMap &results)
         emit attachmentSaveSelected(url);
     } else if (action == Action::SavePdf) {
         emit pdfSaveSelected(url);
+    } else if (action == Action::OpenModel) {
+        emit modelOpenSelected(url);
     }
 }
 

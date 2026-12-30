@@ -14,6 +14,7 @@ A keyboard-first custom SQLite tables and collections manager for Linux (Omarchy
 - **Dynamic Record Forms**: Automatically builds and sizes an input form from each table's ordered attributes with required-field validation and "Save & add another" (`submit_and_refill`).
 - **Adaptive Data Grid**: Auto-sizes columns to fit headers, cell values, and footer totals with horizontal scrolling (`Shift` + scroll wheel or trackpad) for wide tables, and right-aligns numeric columns (`Number`, `Euros`, and `Formula`) across headers, rows, and footers.
 - **Search, Quick Filters & Sorting**: Full-text search across records (matching attachment filenames instead of internal IDs), per-attribute quick filters (`filtre` flag) and date-range filters, column sorting, and sticky footer `Sum` / `Average` aggregations.
+- **Local Text-to-SQL Queries (`llama.cpp`)**: Press `A` (or click **Ask AI**) to ask natural-language questions about your tables using a local GGUF model via `llama.cpp` (lazily starting `llama-server` on first query, falling back to `llama-cli`, or connecting to an external `llama-server` URL). Queries run against an ephemeral, read-only SQLite snapshot of all tables (including evaluated formulas and attachment filenames), let you inspect or edit the generated SQL directly, view arbitrary `SUM`/`AVG`/`GROUP BY`/`JOIN` results, jump to matching records, and apply results as a filter on the main grid.
 - **Record Selection, Printing & PDF Reports**: Check individual records (or toggle all visible rows) in any table and print them via the native XDG print portal (`Ctrl+P`) or save them directly to PDF. Choose between a clean **Table list** or **Record cards** layout with live WYSIWYG page preview, automatic Portrait/Landscape orientation, embedded thumbnails, status badges, and recomputed `Sum` / `Avg` totals for the selected records.
 - **CSV Import & Export**: Import CSV files into a new table (auto-detecting `Text`, `Number`, `Date`, and `Yes / No` columns) or export any table to CSV.
 - **Single SQLite Database**: Stores all tables, fields, values, and embedded image/file blobs in `~/.local/share/aikku-database/aikku-database.sqlite` (or any `.sqlite` file passed on the command line or opened via the XDG desktop portal).
@@ -85,6 +86,7 @@ Any `.sqlite` database can be encrypted at rest independently so its tables, rec
 | `F` | Manage table attributes (schema) |
 | `1`–`9` | Switch to table 1–9 |
 | `/` | Focus the search box |
+| `A` | Ask AI (local Text-to-SQL query via `llama.cpp`) |
 | `I` | Import a CSV file into a table |
 | `E` | Export the current table to CSV |
 | `Ctrl+P` | Print selected or filtered records (with live preview & Save PDF) |
@@ -108,6 +110,8 @@ aikku-database check [--db <path>] [--password-env <VAR>] [--json]
 aikku-database import <file.csv> [--db <path>] [--password-env <VAR>] [--json]
 aikku-database export <table-name> <output.csv> [--db <path>] [--password-env <VAR>] [--json]
 aikku-database print <table-name> <output.pdf> [--records 1,2,3] [--layout table|cards] [--orientation auto|portrait|landscape] [--paper a4|letter] [--db <path>] [--password-env <VAR>] [--json]
+aikku-database sql "<SELECT ...>" [--table <name>] [--db <path>] [--password-env <VAR>] [--json]
+aikku-database ask "<question>" [--table <name>] [--model <path.gguf>] [--server <url>] [--db <path>] [--password-env <VAR>] [--json]
 aikku-database skill [install]
 ```
 
