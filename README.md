@@ -181,7 +181,7 @@ flatpak-builder --user --install --force-clean build-flatpak flatpak/io.github.p
 flatpak run io.github.philippe_nougaillon.AikkuDatabase
 ```
 
-In Flatpak, the default database lives at `~/.var/app/io.github.philippe_nougaillon.AikkuDatabase/data/aikku-database/aikku-database.sqlite`, and you can open or export `.sqlite` and `.csv` files anywhere on disk through the native XDG desktop portal dialog.
+In Flatpak, `llama-server` is bundled out of the box (drop `.gguf` models in `~/.var/app/io.github.philippe_nougaillon.AikkuDatabase/data/aikku-database/models/`, pick any `.gguf` file via **Choose .gguf…**, or connect to a host `llama-server`). The default database lives at `~/.var/app/io.github.philippe_nougaillon.AikkuDatabase/data/aikku-database/aikku-database.sqlite`, and you can open or export `.sqlite` and `.csv` files anywhere on disk through the native XDG desktop portal dialog.
 
 ### Build from source (Arch / Omarchy, Ubuntu / Debian, Fedora)
 

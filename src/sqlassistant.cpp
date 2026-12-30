@@ -47,6 +47,7 @@ QString findExecutableInPaths(const QStringList &names) {
         if (!found.isEmpty())
             return found;
         const QStringList extraDirs = {
+            QStringLiteral("/app/bin"),
             QDir::homePath() + QStringLiteral("/.local/bin"),
             QStringLiteral("/usr/bin"),
             QStringLiteral("/usr/local/bin"),
