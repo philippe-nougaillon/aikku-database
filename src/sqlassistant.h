@@ -72,21 +72,32 @@ public:
     QString statusMessage() const { return m_statusMessage; }
 
     // Async Text-to-SQL request.
-    void ask(const QString &prompt, const QList<TableData> &tables, const QString &currentTableName);
+    void ask(const QString &prompt, const QList<TableData> &tables,
+             int currentTableId, const QString &currentTableName,
+             bool includeAllTables = false);
     void cancel();
     void stopServer();
 
     // Blocking helper for headless CLI mode only (never call from GUI).
     QueryResult askBlocking(const QString &prompt, const QList<TableData> &tables,
-                            const QString &currentTableName, int timeoutMs = 120000);
+                            int currentTableId, const QString &currentTableName,
+                            bool includeAllTables = false, int timeoutMs = 120000);
 
     // Pure, testable SQL helpers.
     static QString quoteIdent(const QString &name);
-    static QString buildSchemaPrompt(const QList<TableData> &tables, const QString &currentTableName);
+    static QList<TableData> prepareTables(const QList<TableData> &tables,
+                                          int currentTableId,
+                                          const QString &currentTableName,
+                                          bool currentTableOnly = false);
+    static QString buildSchemaPrompt(const QList<TableData> &tables,
+                                     int currentTableId,
+                                     const QString &currentTableName,
+                                     bool currentTableOnly = false);
     static QString buildSystemPrompt(const QString &schemaDdl, const QString &currentTableName);
     static QString extractSqlFromResponse(const QString &rawResponse);
     static bool validateReadOnlySql(const QString &sql, QString *errorOut = nullptr);
     static QueryResult executeReadOnlySql(const QList<TableData> &tables,
+                                          int currentTableId,
                                           const QString &currentTableName,
                                           const QString &sql,
                                           int maxRows = 500);
@@ -118,6 +129,7 @@ private:
 
     QProcess *m_serverProcess = nullptr;
     QString m_serverModelPath;
+    QString m_serverLogTail;
     quint16 m_serverPort = 0;
     bool m_serverReady = false;
     QTimer m_healthTimer;
@@ -138,6 +150,7 @@ private:
     // Active query context (for optional 1-turn SQL repair on syntax/column error).
     QString m_activePrompt;
     QList<TableData> m_activeTables;
+    int m_activeCurrentTableId = 0;
     QString m_activeCurrentTable;
     QString m_activeSchemaDdl;
     QString m_lastGeneratedSql;

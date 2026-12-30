@@ -332,10 +332,109 @@ QString SqlAssistant::quoteIdent(const QString &name) {
     return QLatin1Char('"') + escaped + QLatin1Char('"');
 }
 
-QString SqlAssistant::buildSchemaPrompt(const QList<TableData> &tables, const QString &currentTableName) {
+QList<SqlAssistant::TableData> SqlAssistant::prepareTables(const QList<TableData> &tables,
+                                                           int currentTableId,
+                                                           const QString &currentTableName,
+                                                           bool currentTableOnly) {
+    if (tables.isEmpty())
+        return {};
+
+    // Locate the active table first (preferring exact tableId so duplicate names
+    // never shadow the table the user is currently viewing).
+    int activeIdx = -1;
+    if (currentTableId > 0) {
+        for (int i = 0; i < tables.size(); ++i) {
+            if (tables.at(i).tableId == currentTableId) {
+                activeIdx = i;
+                break;
+            }
+        }
+    }
+    if (activeIdx < 0 && !currentTableName.isEmpty()) {
+        for (int i = 0; i < tables.size(); ++i) {
+            if (tables.at(i).name.compare(currentTableName, Qt::CaseInsensitive) == 0) {
+                activeIdx = i;
+                break;
+            }
+        }
+    }
+
+    // Build ordered list with the active table first.
+    QList<TableData> ordered;
+    ordered.reserve(tables.size());
+    if (activeIdx >= 0)
+        ordered.append(tables.at(activeIdx));
+
+    if (currentTableOnly && activeIdx >= 0) {
+        // Also include any tables directly referenced by Relation fields on the active table.
+        QSet<QString> relatedLower;
+        for (const ColumnSpec &col : tables.at(activeIdx).columns) {
+            if (col.datatype == QLatin1String("Relation")) {
+                const int colon = col.items.indexOf(QLatin1Char(':'));
+                const QString target = (colon >= 0 ? col.items.left(colon) : col.items).trimmed().toLower();
+                if (!target.isEmpty())
+                    relatedLower.insert(target);
+            }
+        }
+        if (!relatedLower.isEmpty()) {
+            for (int i = 0; i < tables.size(); ++i) {
+                if (i == activeIdx)
+                    continue;
+                if (relatedLower.contains(tables.at(i).name.trimmed().toLower()))
+                    ordered.append(tables.at(i));
+            }
+        }
+    } else {
+        for (int i = 0; i < tables.size(); ++i) {
+            if (i != activeIdx)
+                ordered.append(tables.at(i));
+        }
+    }
+
+    // Guarantee unique case-insensitive table names and column names so SQLite
+    // CREATE TABLE can never fail on duplicate user-created names.
+    QSet<QString> usedTables;
+    for (TableData &t : ordered) {
+        QString baseName = t.name.trimmed();
+        if (baseName.isEmpty())
+            baseName = QStringLiteral("Table");
+        QString candidate = baseName;
+        int suffix = 2;
+        while (usedTables.contains(candidate.toLower()))
+            candidate = QStringLiteral("%1 (%2)").arg(baseName).arg(suffix++);
+        usedTables.insert(candidate.toLower());
+        t.name = candidate;
+
+        QSet<QString> usedCols;
+        usedCols.insert(QStringLiteral("record_index"));
+        for (ColumnSpec &col : t.columns) {
+            QString colBase = col.name.trimmed();
+            if (colBase.isEmpty())
+                colBase = QStringLiteral("Column");
+            QString colCand = colBase;
+            int colSuffix = 2;
+            while (usedCols.contains(colCand.toLower()))
+                colCand = QStringLiteral("%1 (%2)").arg(colBase).arg(colSuffix++);
+            usedCols.insert(colCand.toLower());
+            col.name = colCand;
+        }
+    }
+
+    return ordered;
+}
+
+QString SqlAssistant::buildSchemaPrompt(const QList<TableData> &tables,
+                                        int currentTableId,
+                                        const QString &currentTableName,
+                                        bool currentTableOnly) {
+    const QList<TableData> prepared = prepareTables(tables, currentTableId, currentTableName, currentTableOnly);
     QString out;
-    for (const TableData &t : tables) {
-        if (!currentTableName.isEmpty() && t.name.compare(currentTableName, Qt::CaseInsensitive) == 0) {
+    for (int idx = 0; idx < prepared.size(); ++idx) {
+        const TableData &t = prepared.at(idx);
+        const bool isActive = (currentTableId > 0 && t.tableId == currentTableId) ||
+                              (currentTableId <= 0 && !currentTableName.isEmpty() &&
+                               t.name.compare(currentTableName, Qt::CaseInsensitive) == 0);
+        if (isActive) {
             out += QStringLiteral("-- Currently selected table (%1 rows)\n").arg(t.rows.size());
         } else {
             out += QStringLiteral("-- Table (%1 rows)\n").arg(t.rows.size());
@@ -362,10 +461,10 @@ QString SqlAssistant::buildSchemaPrompt(const QList<TableData> &tables, const QS
 
             if (!col.sampleValues.isEmpty()) {
                 QStringList quotedSamples;
-                const int limit = qMin(6, col.sampleValues.size());
+                const int limit = qMin(5, col.sampleValues.size());
                 for (int i = 0; i < limit; ++i)
-                    quotedSamples << QStringLiteral("'%1'").arg(escapeSingleQuoted(col.sampleValues.at(i).left(40)));
-                hints << QStringLiteral("values: %1").arg(quotedSamples.join(QStringLiteral(", ")));
+                    quotedSamples << QStringLiteral("'%1'").arg(escapeSingleQuoted(col.sampleValues.at(i).left(32)));
+                hints << QStringLiteral("e.g. %1").arg(quotedSamples.join(QStringLiteral(", ")));
             }
             if (!hints.isEmpty())
                 out += QStringLiteral(" -- %1").arg(hints.join(QStringLiteral("; ")));
@@ -376,22 +475,21 @@ QString SqlAssistant::buildSchemaPrompt(const QList<TableData> &tables, const QS
 }
 
 QString SqlAssistant::buildSystemPrompt(const QString &schemaDdl, const QString &currentTableName) {
+    const QString quotedActive = currentTableName.isEmpty()
+                                     ? QStringLiteral("\"Table\"")
+                                     : quoteIdent(currentTableName);
     QString sys;
     sys += QStringLiteral(
         "You translate natural-language questions into a single read-only SQLite SELECT query.\n"
         "Rules:\n"
-        "1. Output ONLY the SQLite query. No explanation, no markdown, no extra text.\n"
+        "1. Output ONLY the SQLite query. No explanation, no markdown fences, no extra text.\n"
         "2. Use ONLY SELECT or WITH ... SELECT. Never use INSERT, UPDATE, DELETE, DROP, ALTER, or PRAGMA.\n"
-        "3. Always double-quote table and column names exactly as shown in the schema.\n"
-        "4. Unless the user asks about another table, query the currently selected table");
-    if (!currentTableName.isEmpty())
-        sys += QStringLiteral(" (%1)").arg(quoteIdent(currentTableName));
-    sys += QStringLiteral(
-        ".\n"
-        "5. When returning individual records (not GROUP BY / COUNT / SUM / AVG summaries), include record_index as the first column.\n"
-        "6. For case-insensitive text matching, use LOWER(col) LIKE '%term%' or COLLATE NOCASE.\n"
-        "7. For Yes/No columns, compare against 1 (Yes) or 0 (No). For Euros/Number/Formula columns, compare numerically.\n\n"
-        "Database schema:\n");
+        "3. ALWAYS double-quote every table and column name exactly as shown in the schema (e.g. SELECT * FROM %1 WHERE \"Price\" > 50).\n"
+        "4. Query ONLY the tables listed in the schema below. Default to %1.\n"
+        "5. When returning individual rows (not GROUP BY / COUNT / SUM / AVG summaries), use SELECT * or include record_index as the first column.\n"
+        "6. For case-insensitive text matching, use LOWER(col) LIKE '%term%'.\n"
+        "7. For Yes/No columns, compare against 1 (Yes) or 0 (No). For Euros/Number/Formula columns, compare numerically (no € symbol).\n\n"
+        "Database schema:\n").arg(quotedActive);
     sys += schemaDdl;
     return sys;
 }
@@ -494,6 +592,7 @@ bool SqlAssistant::validateReadOnlySql(const QString &sql, QString *errorOut) {
 }
 
 SqlAssistant::QueryResult SqlAssistant::executeReadOnlySql(const QList<TableData> &tables,
+                                                           int currentTableId,
                                                            const QString &currentTableName,
                                                            const QString &sql,
                                                            int maxRows) {
@@ -509,10 +608,18 @@ SqlAssistant::QueryResult SqlAssistant::executeReadOnlySql(const QList<TableData
     QElapsedTimer timer;
     timer.start();
 
+    // Always deduplicate table/column names with the active table placed first
+    // so duplicate user table names (e.g. two "Inventory" tables) never fail CREATE TABLE.
+    const QList<TableData> prepared = prepareTables(tables, currentTableId, currentTableName, false);
     const QString connName = QStringLiteral("aikku_ai_mem_%1").arg(++s_memDbCounter);
+
+    QString activeTableSqlName = currentTableName;
     QSet<int> currentTableRecordIndices;
-    for (const TableData &t : tables) {
-        if (t.name.compare(currentTableName, Qt::CaseInsensitive) == 0) {
+    for (const TableData &t : prepared) {
+        const bool isActive = (currentTableId > 0 && t.tableId == currentTableId) ||
+                              (currentTableId <= 0 && t.name.compare(currentTableName, Qt::CaseInsensitive) == 0);
+        if (isActive) {
+            activeTableSqlName = t.name;
             for (const RowData &r : t.rows)
                 currentTableRecordIndices.insert(r.recordIndex);
             break;
@@ -527,7 +634,7 @@ SqlAssistant::QueryResult SqlAssistant::executeReadOnlySql(const QList<TableData
         } else {
             bool setupOk = true;
             // Materialize every Aikku table as a flat, typed SQLite table.
-            for (const TableData &t : tables) {
+            for (const TableData &t : prepared) {
                 QStringList colDefs;
                 colDefs << QStringLiteral("record_index INTEGER PRIMARY KEY");
                 QStringList colPlaceholders;
@@ -606,20 +713,26 @@ SqlAssistant::QueryResult SqlAssistant::executeReadOnlySql(const QList<TableData
                 } else {
                     const QSqlRecord rec = sq.record();
                     int recIdxCol = -1;
+                    QList<int> keptCols;
+                    keptCols.reserve(rec.count());
                     for (int i = 0; i < rec.count(); ++i) {
                         const QString colName = rec.fieldName(i);
-                        res.columns.append(colName);
-                        if (colName.compare(QStringLiteral("record_index"), Qt::CaseInsensitive) == 0)
+                        if (colName.compare(QStringLiteral("record_index"), Qt::CaseInsensitive) == 0) {
+                            if (recIdxCol >= 0)
+                                continue; // Hide duplicate record_index if query used SELECT record_index, *
                             recIdxCol = i;
+                        }
+                        keptCols.append(i);
+                        res.columns.append(colName);
                     }
 
                     // Only treat record_index values as belonging to the current table when the
                     // query references the current table (so querying another table doesn't falsely
                     // filter the active table's rows).
                     const bool referencesCurrentTable =
-                        !currentTableName.isEmpty() &&
-                        (tables.size() == 1 ||
-                         res.sql.contains(currentTableName, Qt::CaseInsensitive));
+                        !activeTableSqlName.isEmpty() &&
+                        (prepared.size() == 1 ||
+                         res.sql.contains(activeTableSqlName, Qt::CaseInsensitive));
 
                     QSet<int> seenMatched;
                     while (sq.next()) {
@@ -634,8 +747,8 @@ SqlAssistant::QueryResult SqlAssistant::executeReadOnlySql(const QList<TableData
                         }
                         if (res.rows.size() < maxRows) {
                             QStringList rowVals;
-                            rowVals.reserve(rec.count());
-                            for (int i = 0; i < rec.count(); ++i) {
+                            rowVals.reserve(keptCols.size());
+                            for (int i : keptCols) {
                                 const QVariant v = sq.value(i);
                                 if (v.isNull())
                                     rowVals.append(QString());
@@ -719,7 +832,9 @@ void SqlAssistant::stopServer() {
     emit stateChanged();
 }
 
-void SqlAssistant::ask(const QString &prompt, const QList<TableData> &tables, const QString &currentTableName) {
+void SqlAssistant::ask(const QString &prompt, const QList<TableData> &tables,
+                       int currentTableId, const QString &currentTableName,
+                       bool includeAllTables) {
     cleanupActiveRequest();
 
     const QString cleanedPrompt = prompt.trimmed();
@@ -734,8 +849,9 @@ void SqlAssistant::ask(const QString &prompt, const QList<TableData> &tables, co
 
     m_activePrompt = cleanedPrompt;
     m_activeTables = tables;
+    m_activeCurrentTableId = currentTableId;
     m_activeCurrentTable = currentTableName;
-    m_activeSchemaDdl = buildSchemaPrompt(tables, currentTableName);
+    m_activeSchemaDdl = buildSchemaPrompt(tables, currentTableId, currentTableName, !includeAllTables);
     m_lastGeneratedSql.clear();
     m_lastSqlError.clear();
     m_repairAttempted = false;
@@ -796,6 +912,17 @@ void SqlAssistant::ensureManagedServerAndSend() {
         m_serverPort = port;
         m_serverModelPath = m_modelPath;
         m_serverReady = false;
+        m_serverLogTail.clear();
+
+        // Continuously drain llama-server stdout/stderr so the OS pipe buffer
+        // can never fill up and stall the server across repeated queries.
+        connect(m_serverProcess, &QProcess::readyReadStandardOutput, this, [this]() {
+            if (!m_serverProcess)
+                return;
+            m_serverLogTail += QString::fromUtf8(m_serverProcess->readAllStandardOutput());
+            if (m_serverLogTail.size() > 4096)
+                m_serverLogTail = m_serverLogTail.right(4096);
+        });
 
         const int threads = qBound(1, QThread::idealThreadCount(), 8);
         const QStringList args = {
@@ -809,9 +936,9 @@ void SqlAssistant::ensureManagedServerAndSend() {
 
         connect(m_serverProcess, &QProcess::finished, this, [this](int exitCode, QProcess::ExitStatus) {
             const bool wasBusy = m_busy;
-            const QString output = m_serverProcess
-                                       ? QString::fromUtf8(m_serverProcess->readAll()).trimmed().right(240)
-                                       : QString();
+            if (m_serverProcess)
+                m_serverLogTail += QString::fromUtf8(m_serverProcess->readAll());
+            const QString output = m_serverLogTail.trimmed().right(240);
             m_serverReady = false;
             m_healthTimer.stop();
             emit stateChanged();
@@ -901,7 +1028,7 @@ void SqlAssistant::sendChatRequest(const QString &endpointUrl, bool isRepair) {
     QJsonObject payload;
     payload.insert(QStringLiteral("messages"), messages);
     payload.insert(QStringLiteral("temperature"), 0.0);
-    payload.insert(QStringLiteral("max_tokens"), 512);
+    payload.insert(QStringLiteral("max_tokens"), 256);
     payload.insert(QStringLiteral("stream"), false);
 
     QNetworkRequest req{QUrl(endpointUrl)};
@@ -1016,7 +1143,7 @@ void SqlAssistant::handleModelTextResponse(const QString &rawText) {
     }
 
     setBusyState(true, tr("Running SQL…"));
-    const QueryResult res = executeReadOnlySql(m_activeTables, m_activeCurrentTable, sql);
+    const QueryResult res = executeReadOnlySql(m_activeTables, m_activeCurrentTableId, m_activeCurrentTable, sql);
     if (res.ok) {
         finishWithSuccess(res);
         return;
@@ -1052,7 +1179,9 @@ void SqlAssistant::finishWithSuccess(const QueryResult &result) {
 
 SqlAssistant::QueryResult SqlAssistant::askBlocking(const QString &prompt,
                                                     const QList<TableData> &tables,
+                                                    int currentTableId,
                                                     const QString &currentTableName,
+                                                    bool includeAllTables,
                                                     int timeoutMs) {
     QueryResult out;
     QEventLoop loop;
@@ -1077,7 +1206,7 @@ SqlAssistant::QueryResult SqlAssistant::askBlocking(const QString &prompt,
     });
 
     timer.start(timeoutMs);
-    ask(prompt, tables, currentTableName);
+    ask(prompt, tables, currentTableId, currentTableName, includeAllTables);
     if (m_busy)
         loop.exec();
 

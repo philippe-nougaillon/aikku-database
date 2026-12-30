@@ -64,6 +64,7 @@ class Backend : public QObject {
 
     // Local Text-to-SQL (llama.cpp)
     Q_PROPERTY(QString aiMode READ aiMode WRITE setAiMode NOTIFY aiChanged)
+    Q_PROPERTY(bool aiAllTables READ aiAllTables WRITE setAiAllTables NOTIFY aiChanged)
     Q_PROPERTY(QString aiModelPath READ aiModelPath WRITE setAiModelPath NOTIFY aiChanged)
     Q_PROPERTY(QString aiModelName READ aiModelName NOTIFY aiChanged)
     Q_PROPERTY(QString aiServerUrl READ aiServerUrl WRITE setAiServerUrl NOTIFY aiChanged)
@@ -142,6 +143,8 @@ public:
     // Text-to-SQL (llama.cpp) accessors
     QString aiMode() const { return m_sqlAssistant.mode(); }
     void setAiMode(const QString &mode);
+    bool aiAllTables() const { return m_aiAllTables; }
+    void setAiAllTables(bool allTables);
     QString aiModelPath() const { return m_sqlAssistant.modelPath(); }
     void setAiModelPath(const QString &path);
     QString aiModelName() const;
@@ -288,7 +291,7 @@ public:
     Q_INVOKABLE QString aiSchemaPreview() const;
     Q_INVOKABLE void copyToClipboard(const QString &text) const;
     SqlAssistant::QueryResult runSqlBlocking(const QString &sql);
-    SqlAssistant::QueryResult askAiBlocking(const QString &prompt, int timeoutMs = 120000);
+    SqlAssistant::QueryResult askAiBlocking(const QString &prompt, bool allTables = false, int timeoutMs = 120000);
 
     // Static helpers matching Aikku Access domain rules
     static QString detectDatatype(const QString &sample);
@@ -432,6 +435,7 @@ private:
     double m_busyProgress = -1.0;
 
     SqlAssistant m_sqlAssistant;
+    bool m_aiAllTables = false;
     QString m_aiPrompt;
     QString m_aiGeneratedSql;
     QString m_aiError;

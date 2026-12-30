@@ -85,10 +85,13 @@ Rectangle {
                 sqlEditor.text = backend.aiGeneratedSql
             else if (sqlEditor.text === "" && backend.aiGeneratedSql !== "")
                 sqlEditor.text = backend.aiGeneratedSql
+            if (root.visible && root.showSchema)
+                root.schemaText = backend.aiSchemaPreview()
         }
         function onCurrentTableChanged() {
             if (root.visible)
                 root.schemaText = backend.aiSchemaPreview()
+            sqlEditor.text = backend.aiGeneratedSql
         }
     }
 
@@ -205,6 +208,29 @@ Rectangle {
                 }
 
                 Item { Layout.fillWidth: true }
+
+                // Scope toggle: Current table only (default, faster & focused) vs All tables (cross-table JOINs)
+                Rectangle {
+                    objectName: "aiAllTablesToggleBtn"
+                    visible: backend.tableCount > 1
+                    Layout.preferredHeight: 28
+                    Layout.preferredWidth: allTablesLbl.implicitWidth + 16
+                    radius: Math.min(4, theme.radius)
+                    color: backend.aiAllTables ? win.surfaceSelected : (allTablesHover.hovered ? win.surfaceButtonHover : win.surfaceButton)
+                    border.width: 1
+                    border.color: backend.aiAllTables ? theme.accent : win.borderDefault
+
+                    Label {
+                        id: allTablesLbl
+                        anchors.centerIn: parent
+                        text: backend.aiAllTables ? qsTr("All tables") : qsTr("This table")
+                        color: backend.aiAllTables ? win.textPrimary : win.textSecondary
+                        font.pixelSize: 11
+                        font.weight: backend.aiAllTables ? Font.DemiBold : Font.Normal
+                    }
+                    HoverHandler { id: allTablesHover; cursorShape: Qt.PointingHandCursor }
+                    TapHandler { onTapped: backend.aiAllTables = !backend.aiAllTables }
+                }
 
                 // Schema toggle
                 Rectangle {

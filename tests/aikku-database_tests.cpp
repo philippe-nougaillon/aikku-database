@@ -1504,11 +1504,45 @@ private slots:
         const int totalInv = backend.recordCount();
         QVERIFY(totalInv >= 10);
 
-        // Schema preview includes both tables and marks the current table.
-        const QString schema = backend.aiSchemaPreview();
-        QVERIFY(schema.contains("CREATE TABLE \"Inventory\""));
-        QVERIFY(schema.contains("CREATE TABLE \"Customers\""));
-        QVERIFY(schema.contains("Currently selected table"));
+        // Schema preview defaults to only the currently selected table (focused & fast),
+        // and includes all tables when aiAllTables is enabled.
+        const QString focusedSchema = backend.aiSchemaPreview();
+        QVERIFY(focusedSchema.contains("CREATE TABLE \"Inventory\""));
+        QVERIFY(!focusedSchema.contains("CREATE TABLE \"Customers\""));
+        QVERIFY(focusedSchema.contains("Currently selected table"));
+
+        backend.setAiAllTables(true);
+        const QString fullSchema = backend.aiSchemaPreview();
+        QVERIFY(fullSchema.contains("CREATE TABLE \"Inventory\""));
+        QVERIFY(fullSchema.contains("CREATE TABLE \"Customers\""));
+        QVERIFY(fullSchema.indexOf("CREATE TABLE \"Inventory\"") < fullSchema.indexOf("CREATE TABLE \"Customers\""));
+        backend.setAiAllTables(false);
+
+        // Regression test: duplicate table names (e.g. two "Inventory" tables alongside
+        // "Vinyl Records") must never fail SQLite materialization with "table already exists",
+        // and selecting "Vinyl Records" keeps the AI prompt scoped to "Vinyl Records".
+        const int invDupId = backend.createSampleTable("inventory");
+        const int vinylId = backend.createSampleTable("vinyl_records");
+        QVERIFY(invDupId > 0 && vinylId > 0);
+        backend.selectTable(vinylId);
+        const QString vinylSchema = backend.aiSchemaPreview();
+        QVERIFY(vinylSchema.contains("CREATE TABLE \"Vinyl Records\""));
+        QVERIFY(!vinylSchema.contains("CREATE TABLE \"Inventory\""));
+        backend.setAiAllTables(true);
+        const QString allWithDups = backend.aiSchemaPreview();
+        QVERIFY(allWithDups.contains("CREATE TABLE \"Vinyl Records\""));
+        QVERIFY(allWithDups.contains("CREATE TABLE \"Inventory\""));
+        QVERIFY(allWithDups.contains("CREATE TABLE \"Inventory (2)\""));
+        backend.setAiAllTables(false);
+        QVERIFY(backend.runAiSql("SELECT record_index, \"Album\", \"Price\" FROM \"Vinyl Records\" WHERE \"Price\" > 50"));
+        QVERIFY2(backend.aiError().isEmpty(), qPrintable(backend.aiError()));
+        QVERIFY(backend.aiResultRows().size() > 0);
+        QCOMPARE(backend.aiMatchedRecordCount(), backend.aiResultRows().size());
+
+        // Switching back to Inventory clears previous table's AI result state.
+        backend.selectTable(invId);
+        QVERIFY(backend.aiGeneratedSql().isEmpty());
+        QVERIFY(backend.aiResultRows().isEmpty());
 
         // Run a manual SQL filtering numeric Euros column with record_index.
         QVERIFY(backend.runAiSql("SELECT record_index, \"Item\", \"Price\" FROM \"Inventory\" WHERE \"Price\" >= 1000 ORDER BY \"Price\" DESC"));

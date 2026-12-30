@@ -1788,11 +1788,20 @@ void Backend::selectTable(int tableId) {
             m_aiFilterActive = false;
             m_aiFilterRecordIndices.clear();
             m_aiFilterLabel.clear();
+            m_aiError.clear();
+            m_aiGeneratedSql.clear();
+            m_aiResultColumns.clear();
+            m_aiResultRows.clear();
+            m_aiResultTotalRows = 0;
+            m_aiResultTruncated = false;
+            m_aiResultElapsedMs = 0.0;
+            m_aiMatchedRecordIndices.clear();
             m_checkedRecordIndices.clear();
             m_sortFieldId = 0;
             m_sortAscending = !m_currentTableLifo;
             emit currentTableChanged();
             emit filtersChanged();
+            emit aiChanged();
             emit sortChanged();
             emit checkedRecordsChanged();
             reloadFieldsAndRecords();
@@ -3981,6 +3990,13 @@ void Backend::setAiMode(const QString &mode) {
     saveAiSettings();
 }
 
+void Backend::setAiAllTables(bool allTables) {
+    if (m_aiAllTables == allTables)
+        return;
+    m_aiAllTables = allTables;
+    emit aiChanged();
+}
+
 void Backend::setAiModelPath(const QString &path) {
     m_sqlAssistant.setModelPath(path);
     saveAiSettings();
@@ -4154,14 +4170,15 @@ void Backend::runAiPrompt(const QString &prompt) {
     m_aiError.clear();
     emit aiChanged();
     const QList<SqlAssistant::TableData> snapshot = buildRelationalSnapshot();
-    m_sqlAssistant.ask(m_aiPrompt, snapshot, m_currentTableName);
+    m_sqlAssistant.ask(m_aiPrompt, snapshot, m_currentTableId, m_currentTableName, m_aiAllTables);
 }
 
 bool Backend::runAiSql(const QString &sql) {
     if (m_locked)
         return false;
     const QList<SqlAssistant::TableData> snapshot = buildRelationalSnapshot();
-    const SqlAssistant::QueryResult res = SqlAssistant::executeReadOnlySql(snapshot, m_currentTableName, sql);
+    const SqlAssistant::QueryResult res = SqlAssistant::executeReadOnlySql(
+        snapshot, m_currentTableId, m_currentTableName, sql);
     applyQueryResult(res);
     return res.ok;
 }
@@ -4241,7 +4258,7 @@ bool Backend::jumpToRecord(int recordIndex) {
 
 QString Backend::aiSchemaPreview() const {
     const QList<SqlAssistant::TableData> snapshot = buildRelationalSnapshot();
-    return SqlAssistant::buildSchemaPrompt(snapshot, m_currentTableName);
+    return SqlAssistant::buildSchemaPrompt(snapshot, m_currentTableId, m_currentTableName, !m_aiAllTables);
 }
 
 void Backend::copyToClipboard(const QString &text) const {
@@ -4251,10 +4268,10 @@ void Backend::copyToClipboard(const QString &text) const {
 
 SqlAssistant::QueryResult Backend::runSqlBlocking(const QString &sql) {
     const QList<SqlAssistant::TableData> snapshot = buildRelationalSnapshot();
-    return SqlAssistant::executeReadOnlySql(snapshot, m_currentTableName, sql);
+    return SqlAssistant::executeReadOnlySql(snapshot, m_currentTableId, m_currentTableName, sql);
 }
 
-SqlAssistant::QueryResult Backend::askAiBlocking(const QString &prompt, int timeoutMs) {
+SqlAssistant::QueryResult Backend::askAiBlocking(const QString &prompt, bool allTables, int timeoutMs) {
     const QList<SqlAssistant::TableData> snapshot = buildRelationalSnapshot();
-    return m_sqlAssistant.askBlocking(prompt, snapshot, m_currentTableName, timeoutMs);
+    return m_sqlAssistant.askBlocking(prompt, snapshot, m_currentTableId, m_currentTableName, allTables, timeoutMs);
 }

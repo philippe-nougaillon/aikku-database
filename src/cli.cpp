@@ -403,6 +403,7 @@ int run(const QStringList &args) {
         QString tableName;
         QString modelPath;
         QString serverUrl;
+        bool allTables = false;
         QStringList positional;
         for (int i = 2; i < args.size(); ++i) {
             const QString a = args.at(i);
@@ -414,6 +415,8 @@ int run(const QStringList &args) {
                 modelPath = args.at(++i);
             } else if (a == QLatin1String("--server") && i + 1 < args.size()) {
                 serverUrl = args.at(++i);
+            } else if (a == QLatin1String("--all-tables")) {
+                allTables = true;
             } else if (!a.startsWith(QLatin1String("--"))) {
                 positional.append(a);
             }
@@ -452,7 +455,7 @@ int run(const QStringList &args) {
                 backend.setAiMode(QStringLiteral("local"));
                 backend.setAiModelPath(modelPath);
             }
-            res = backend.askAiBlocking(positional.join(QLatin1Char(' ')));
+            res = backend.askAiBlocking(positional.join(QLatin1Char(' ')), allTables);
         }
 
         if (!res.ok) {
