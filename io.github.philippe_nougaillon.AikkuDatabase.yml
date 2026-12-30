@@ -6,6 +6,7 @@ command: aikku-database
 
 finish-args:
   - --share=ipc
+  - --share=network
   - --socket=fallback-x11
   - --socket=wayland
   - --device=dri
@@ -23,6 +24,30 @@ modules:
         url: https://download.libsodium.org/libsodium/releases/libsodium-1.0.20.tar.gz
         sha256: ebb65ef6ca439333c2bb41a0c1990587288da07f6c7fd07cb3a18cc18d30ce19
 
+  - name: llama-cpp
+    buildsystem: simple
+    build-commands:
+      - >-
+        cmake -B build -G Ninja
+        -DCMAKE_BUILD_TYPE=Release
+        -DBUILD_SHARED_LIBS=OFF
+        -DGGML_NATIVE=OFF
+        -DLLAMA_BUILD_TESTS=OFF
+        -DLLAMA_BUILD_EXAMPLES=OFF
+        -DLLAMA_BUILD_APP=OFF
+        -DLLAMA_BUILD_UI=OFF
+        -DLLAMA_USE_PREBUILT_UI=OFF
+        -DLLAMA_BUILD_SERVER=ON
+        -DLLAMA_BUILD_TOOLS=ON
+        -DLLAMA_OPENSSL=OFF
+        -DLLAMA_TOOLS_INSTALL=OFF
+      - cmake --build build --target llama-server -j${FLATPAK_BUILDER_N_JOBS}
+      - install -Dm755 build/bin/llama-server /app/bin/llama-server
+    sources:
+      - type: archive
+        url: https://github.com/ggml-org/llama.cpp/archive/refs/tags/b13815.tar.gz
+        sha256: 5037d809f0f3edb9796770886e2495f1fd0997d79282cf925a441ea36d666577
+
   - name: aikku-database
     buildsystem: cmake-ninja
     config-opts:
@@ -31,7 +56,5 @@ modules:
     sources:
       - type: git
         url: https://github.com/philippe-nougaillon/aikku-database.git
-        tag: v0.2.1
-        commit: 535eccad4e83083249c16bf39903b7d0e35e6c18
-
-
+        tag: v1.1.1
+        commit: fb5d39a49b8a7657039a26578dce9110595a15fc
