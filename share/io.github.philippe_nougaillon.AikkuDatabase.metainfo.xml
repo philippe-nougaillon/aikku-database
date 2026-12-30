@@ -119,6 +119,11 @@
   <content_rating type="oars-1.1" />
 
   <releases>
+    <release version="1.1" date="2026-12-30">
+      <description>
+        <p>Added local Text-to-SQL querying powered by llama.cpp (managed local GGUF via llama-server/llama-cli or external server URL), with an editable read-only SQLite query dialog, table filtering, safe auto-quoting for multi-word table and column names, and headless CLI ask/sql commands.</p>
+      </description>
+    </release>
     <release version="1.0" date="2026-12-29">
       <description>
         <p>First stable release featuring multi-record selection, formatted Table list and Record cards printing with live WYSIWYG preview and PDF export (GUI and CLI), full translations for all 50 Omarchy languages, and the Vinyl Records sample collection.</p>
