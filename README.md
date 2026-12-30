@@ -1,6 +1,6 @@
 # Aikku Database
 
-A keyboard-first custom SQLite tables and collections manager for Linux (Omarchy, GNOME, KDE Plasma, and other desktops), inspired by [Aikku Access](https://github.com/philippe-nougaillon/aikku-access). Model tables, define typed attributes and relations, attach embedded images and files, enter and edit records through dynamically generated forms, search and filter, compute formulas and footer aggregations, print formatted record lists or PDF reports, protect databases with password encryption, and import or export CSV collections.
+A keyboard-first custom SQLite tables and collections manager for Linux (Omarchy, GNOME, KDE Plasma, and other desktops), inspired by [Aikku Access](https://github.com/philippe-nougaillon/aikku-access). Model tables, define typed attributes and relations, attach embedded images and files, enter and edit records through dynamically generated forms, search and filter, query records in plain language with local Text-to-SQL (`llama.cpp`), compute formulas and footer aggregations, print formatted record lists or PDF reports, protect databases with password encryption, and import or export CSV collections.
 
 ![Aikku Database — Inventory Sample Table](screenshot.png)
 
@@ -51,6 +51,31 @@ Click **Sample table** (or **Load sample** when empty) to choose from 8 ready-ma
 | ![Password Protection & Auto-Lock Settings](screenshots/password-protection.png) | ![Locked Database Unlock Screen](screenshots/database-locked.png) |
 | **Print Records Dialog (Live WYSIWYG Preview)** | **Formatted Print / PDF Output (Selected Records & Totals)** |
 | ![Print Records Dialog](screenshots/print-dialog.png) | ![Formatted Print / PDF Output](screenshots/print-table-pdf.png) |
+| **Ask AI (Text-to-SQL Results & Table Filter)** | **Ask AI (GROUP BY Summary & Local llama.cpp Settings)** |
+| ![Ask AI Text-to-SQL Results](screenshots/ai-query-results.png) | ![Ask AI Summary & Model Settings](screenshots/ai-query-summary.png) |
+
+## Local Text-to-SQL Queries
+
+Ask natural-language questions about your tables completely offline using a local [`llama.cpp`](https://github.com/ggml-org/llama.cpp) model — no cloud API key required and your records never leave your machine:
+
+| Natural-Language Query & Table Filter (`Vinyl Records`) | Aggregation Summary & Local Model Settings (`Inventory`) |
+| :---: | :---: |
+| ![Ask AI Text-to-SQL Results](screenshots/ai-query-results.png) | ![Ask AI Summary & Model Settings](screenshots/ai-query-summary.png) |
+
+- **Natural Language or Direct SQL**: Press `A` (or click **Ask AI** in the toolbar) to open the Text-to-SQL dialog. Type a question in plain language (e.g. `albums over 50€ sorted by price`, `total inventory value by category`, `uncleared transactions`) and press `Enter` — or write/edit a SQLite `SELECT` query directly in the SQL editor and run it with `Ctrl+Enter` (**Run SQL**).
+- **Safe, Read-Only Relational Snapshot**: Queries run against an ephemeral in-memory SQLite snapshot (`PRAGMA query_only = ON`) with every Aikku table materialized as a flat, typed SQL table — including dynamically computed `Formula` values, numeric `Euros`/`Number` columns, `1`/`0` booleans for `Yes / No`, and resolved filenames for `Image`/`File` attachments. Single-statement `SELECT` / `WITH … SELECT` validation blocks any mutating SQL, and unquoted multi-word table or column names (such as `Vinyl Records` or `Annual Value`) are automatically quoted safely.
+- **Focused Scope & Cross-Table JOINs**: Defaults to **This table** (the active table plus any tables linked by `Relation` fields) for fast, focused answers, with a one-click **All tables** toggle when you want to `JOIN` across multiple tables and a **Schema** toggle to inspect the exact SQLite DDL.
+- **Filter Table & Jump to Records**: View arbitrary `COUNT`, `SUM`, `AVG`, `GROUP BY`, and `JOIN` results directly in the dialog. Whenever a query returns matching rows from the current table (`record_index`), click any row to jump straight to that record or click **Apply to table (N)** to filter the main grid (dismissible from the `AI filter (N) ×` pill).
+- **Managed Local `llama.cpp` or External Server**:
+  - **Local GGUF (`llama.cpp`)**: Lazily starts `llama-server` on a local loopback port on your first query (keeping app startup instant and subsequent queries warm in memory, with automatic fallback to `llama-cli`). Automatically discovers `.gguf` models in `~/.local/share/aikku-database/models/` (and `~/.cache/llama.cpp/`), or pick any `.gguf` file via the native XDG portal (**Choose .gguf…**).
+  - **External `llama-server`**: Switch to **External llama-server** in **Model settings** to connect to an already-running OpenAI-compatible local server (e.g. `http://127.0.0.1:8080`).
+  - **Quick Setup (CPU-friendly)**: Install `llama-cpp` (`omarchy-pkg-add llama-cpp` on Omarchy/Arch, or place `llama-server` in `~/.local/bin`) and drop a small SQL-capable GGUF model such as `qwen2.5-coder-1.5b-instruct-q4_k_m.gguf` into `~/.local/share/aikku-database/models/`.
+- **Headless CLI**: Run Text-to-SQL or read-only SQL queries from scripts and coding agents without a display:
+
+```bash
+aikku-database ask "albums over 50€ sorted by price" --table "Vinyl Records" --json
+aikku-database sql 'SELECT "Category", COUNT(*), ROUND(SUM("Total"), 2) FROM "Inventory" GROUP BY "Category"'
+```
 
 ## Printing & PDF Reports
 

@@ -412,7 +412,9 @@ Rectangle {
                                     anchors.leftMargin: 8
                                     anchors.rightMargin: 8
                                     verticalAlignment: Text.AlignVCenter
-                                    text: backend.aiModelPath !== "" ? backend.aiModelPath : qsTr("No .gguf model chosen yet")
+                                    text: backend.aiModelPath !== ""
+                                        ? backend.aiModelPath.replace(/^\/home\/[^\/]+/, "~")
+                                        : qsTr("No .gguf model chosen yet")
                                     color: backend.aiModelPath !== "" ? win.textPrimary : win.textSubtle
                                     font.pixelSize: 11
                                     elide: Text.ElideMiddle
@@ -483,7 +485,7 @@ Rectangle {
                         Label {
                             Layout.fillWidth: true
                             text: backend.aiLlamaAvailable
-                                ? qsTr("Using llama.cpp: %1").arg(backend.aiLlamaBinary)
+                                ? qsTr("Using llama.cpp: %1").arg(backend.aiLlamaBinary.replace(/^\/home\/[^\/]+/, "~"))
                                 : qsTr("llama-server / llama-cli not found in PATH. Install llama-cpp or switch to External llama-server.")
                             color: backend.aiLlamaAvailable ? win.textMuted : win.dangerText
                             font.pixelSize: 11
@@ -713,14 +715,16 @@ Rectangle {
                     border.color: sqlEditor.activeFocus ? theme.accent : win.borderDefault
 
                     ScrollView {
+                        id: sqlScroll
                         anchors.fill: parent
                         anchors.margins: 6
                         clip: true
+                        ScrollBar.horizontal.policy: ScrollBar.AlwaysOff
 
                         TextEdit {
                             id: sqlEditor
                             objectName: "aiSqlEditor"
-                            width: parent.width
+                            width: sqlScroll.availableWidth
                             color: win.textPrimary
                             selectionColor: theme.accent
                             selectedTextColor: theme.accentForeground
@@ -906,6 +910,7 @@ Rectangle {
                     id: resultsFlick
                     visible: backend.aiResultColumns.length > 0
                     anchors.fill: parent
+                    anchors.margins: 1
                     contentWidth: root.totalTableWidth
                     contentHeight: height
                     clip: true
